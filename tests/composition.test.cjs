@@ -226,6 +226,205 @@ test('staging output rewrites references to staged Markdown and leaves sources u
 test('bundled library supports both CommonJS and ESM',async()=>{
   const esm=await import('../dist/index.js');assert.equal(typeof esm.planCompose,'function');assert.equal(typeof api.planCompose,'function');
 });
+
+test('include and embed preserve exact authored bytes with CRLF and mixed line endings',t=>{
+  for(const operation of ['include','embed']) for(const newline of ['\n','\r\n']) {
+    const prefix=`\uFEFF# Local  ${newline}${newline}Authored café.\r\n\n  <!-- @${operation}(./source.md) -->`;
+    const suffix=`${newline}\r\nAfter.  \r\n\n`;
+    const root=make({'local.md':prefix+suffix,'source.md':'# Source\r\n\r\nInherited.\r\n'});clean(t,root);
+    const options={root,inputs:['local.md'],operations:[operation]};
+    const first=api.planCompose(options);assertGood(first);api.applyChanges(first);
+    const read=()=>fs.readFileSync(path.join(root,'local.md'),'utf8');
+    const removeGenerated=text=>text.replace(new RegExp(`(?:\\r\\n|\\n)<!-- mdcomposer:${operation}:start[^]*?<!-- mdcomposer:${operation}:end -->`),'');
+    assert.equal(removeGenerated(read()),prefix+suffix);
+    assert.match(read(),new RegExp(`-->${newline}<!-- mdcomposer:${operation}:start`));
+    assert.equal(api.planCompose(options).changes.length,0);
+    fs.writeFileSync(path.join(root,'source.md'),'# Source\n\nUpdated.\n');
+    const updated=api.planCompose(options);assertGood(updated);api.applyChanges(updated);
+    assert.equal(removeGenerated(read()),prefix+suffix);assert.match(read(),/Updated/);
+    assert.equal(api.planCompose(options).changes.length,0);
+  }
+});
+
+test('index and navigation refresh replaces only managed marker spans',t=>{
+  const metadata='<!-- mdcomposer:meta\r\ntitle: Local\r\naudience: internal\r\n-->\r\n';
+  const indexPrefix='# Docs  \r\n\r\n'+metadata+'Authored intro.  \r\n\n';
+  const indexSuffix='\r\n\nAuthored ending.  \r\n\r\n';
+  const pagePrefix='# A  \r\n\r\n'+metadata+'Before.\n\n';
+  const pageSuffix='\n\r\nAfter.  \r\n\n';
+  const root=make({'docs/index.md':indexPrefix+'<!-- mdcomposer:index:start -->\r\nOld\r\n<!-- mdcomposer:index:end -->'+indexSuffix,'docs/a.md':pagePrefix+'<!-- mdcomposer:nav:start -->\nOld\n<!-- mdcomposer:nav:end -->'+pageSuffix});clean(t,root);
+  const options={root,config:{roots:['docs']},operations:['index']};
+  const plan=api.planCompose(options);assertGood(plan);api.applyChanges(plan);
+  const index=fs.readFileSync(path.join(root,'docs/index.md'),'utf8');
+  const page=fs.readFileSync(path.join(root,'docs/a.md'),'utf8');
+  assert.equal(index.slice(0,index.indexOf('<!-- mdcomposer:index:start -->')),indexPrefix);
+  assert.equal(index.slice(index.indexOf('<!-- mdcomposer:index:end -->')+'<!-- mdcomposer:index:end -->'.length),indexSuffix);
+  assert.equal(page.slice(0,page.indexOf('<!-- mdcomposer:nav:start -->')),pagePrefix);
+  assert.equal(page.slice(page.indexOf('<!-- mdcomposer:nav:end -->')+'<!-- mdcomposer:nav:end -->'.length),pageSuffix);
+  assert.equal(api.planCompose(options).changes.length,0);
+});
+
+test('metadata and first navigation insertion retain original whitespace and line endings',t=>{
+  for(const operations of [['metadata'],['index']]) {
+    const authored='\uFEFF# A  \r\n\r\n\nBody.  \n\r\n';
+    const root=make({'a.md':authored});clean(t,root);
+    const options={root,inputs:['a.md'],operations};
+    const first=api.planCompose(options);assertGood(first);api.applyChanges(first);
+    let result=fs.readFileSync(path.join(root,'a.md'),'utf8');
+    if(operations[0]==='metadata') result=result.replace(/\r\n\r\n<!-- mdcomposer:meta[^]*?-->/,'');
+    else result=result.replace(/\r\n\r\n<!-- mdcomposer:nav:start[^]*?<!-- mdcomposer:nav:end -->/,'');
+    assert.equal(result,authored);assert.equal(api.planCompose(options).changes.length,0);
+  }
+});
+
+test('composition targetMap maps inherited AST destinations without editing authored links or provenance',t=>{
+  const root=make({'local.md':'# Local\n[Authored](./source/other.md#details)\n\n<!-- @include(./source/part.md) -->\n','source/part.md':'# Part\n\n[Other](./other.md#details)\n[Reference][ref]\n![Image](./logo.png)\n\n[ref]: ./other.md#details "Title"\n\n```md\n[Example](./other.md)\n```\n','source/other.md':'# Other\n\n## Details\n','source/logo.png':'image','canonical.md':'# Canonical\n\n## Details\n'});clean(t,root);
+  const options={root,inputs:['local.md'],operations:['include'],targetMap:{'source/other.md':'canonical.md'}};
+  const plan=api.planCompose(options);assertGood(plan);api.applyChanges(plan);
+  const output=fs.readFileSync(path.join(root,'local.md'),'utf8');
+  assert.match(output,/\[Authored\]\(\.\/source\/other.md#details\)/);
+  assert.match(output,/\[Other\]\(\.\/canonical.md#details\)/);
+  assert.match(output,/\[ref\]: \.\/canonical.md#details "Title"/);
+  assert.match(output,/source="source\/part.md"/);assert.match(output,/\[Example\]\(\.\/other.md\)/);
+  assert.equal(api.planCompose(options).changes.length,0);
+});
+
+test('composition targetMap resolves nested links once and composes with outputDir relocation',t=>{
+  const root=make({'docs/local.md':'# Local\n\n<!-- @include(../source/part.md) -->\n','source/part.md':'# Part\n\n<!-- @embed(./nested/child.md) -->\n','source/nested/child.md':'# Child\n\n[Details](../other.md#details)\n','source/other.md':'# Source\n\n## Details\n','docs/canonical.md':'# Canonical\n\n## Details\n'});clean(t,root);
+  const before=snapshot(root);
+  const plan=api.planCompose({root,inputs:['docs'],operations:['include','embed'],targetMap:{'source/other.md':'docs/canonical.md'},outputDir:'staged'});assertGood(plan);api.applyChanges(plan);
+  assert.match(fs.readFileSync(path.join(root,'staged/docs/local.md'),'utf8'),/\[Details\]\(\.\/canonical.md#details\)/);
+  assert.equal(fs.readFileSync(path.join(root,'docs/local.md'),'utf8'),before[path.join('docs','local.md')]);
+});
+
+test('composition targetMap refuses unsafe, ambiguous and absent identities before writes',t=>{
+  const root=make({'local.md':'# Local\n\n<!-- @include(./source.md) -->\n','source.md':'# Source\n','target.md':'# Target\n'});clean(t,root);
+  for(const targetMap of [null,[],{'../escape.md':'target.md'},{'source.md':'../escape.md'},{'/source.md':'target.md'},{'source.md':'https://example.com/target.md'},{'source.md':'target.md#target'},{'source.md':'target.md?query'},{'source.md':'target.txt'},{'missing.md':'target.md'},{'source.md':'missing.md'},{'source.md':'target.md','./source.md':'target.md'},{'source.md':'target.md','SOURCE.md':'target.md'}]) {
+    const before=snapshot(root);const plan=api.planCompose({root,inputs:['local.md'],operations:['include'],targetMap});
+    assert.ok(plan.diagnostics.some(item=>item.severity==='error'),JSON.stringify(targetMap));
+    assert.throws(()=>api.applyChanges(plan),/errors/);assert.deepEqual(snapshot(root),before);
+  }
+});
+
+test('existing imported regions retain every byte outside marker spans and leave unselected operations intact',t=>{
+  const prefix='\uFEFF# Local  \r\n\r\n  <!-- @include(./source.md) -->\r\n\n';
+  const suffix='\r\n\nAfter.  \r\n';
+  const embedded='\n<!-- @embed(./source.md) -->\n<!-- mdcomposer:embed:start source="source.md" sha256="old" -->\nOld embed.\n<!-- mdcomposer:embed:end -->\n';
+  const root=make({'local.md':prefix+'<!-- mdcomposer:include:start source="source.md" sha256="old" -->\nOld include.\n<!-- mdcomposer:include:end -->'+suffix+embedded,'source.md':'# Source\nUpdated.\n'});clean(t,root);
+  const options={root,inputs:['local.md'],operations:['include']};const first=api.planCompose(options);assertGood(first);api.applyChanges(first);
+  const output=fs.readFileSync(path.join(root,'local.md'),'utf8');
+  assert.equal(output.slice(0,output.indexOf('<!-- mdcomposer:include:start')),prefix);
+  assert.equal(output.slice(output.indexOf('<!-- mdcomposer:include:end -->')+'<!-- mdcomposer:include:end -->'.length),suffix+embedded);
+  assert.equal(api.planCompose(options).changes.length,0);
+});
+
+test('mapped canonical targets are hash-bound and final projected headings are validated',t=>{
+  const root=make({'local.md':'# Local\n\n<!-- @include(./source.md) -->\n','source.md':'# Source\n\n[Section](./other.md#details)\n','other.md':'# Other\n\n## Details\n','canonical.md':'# Canonical\n\n## Details\n'});clean(t,root);
+  const options={root,inputs:['local.md'],operations:['include'],targetMap:{'other.md':'canonical.md'}};
+  const plan=api.planCompose(options);assertGood(plan);assert.match(plan.sources['canonical.md'],/^[a-f0-9]{64}$/);assert.match(plan.sources['other.md'],/^[a-f0-9]{64}$/);
+  fs.appendFileSync(path.join(root,'canonical.md'),'Changed.\n');const before=snapshot(root);
+  assert.throws(()=>api.applyChanges(plan),/Stale plan source: canonical.md/);assert.deepEqual(snapshot(root),before);
+  fs.writeFileSync(path.join(root,'canonical.md'),'# Canonical\n\n<!-- @embed(./other.md#details) -->\n');
+  const projected=api.planCompose({...options,inputs:['local.md','canonical.md'],operations:['include','embed']});assertGood(projected);api.applyChanges(projected);
+  fs.writeFileSync(path.join(root,'canonical.md'),'# Wrong heading\n');
+  const invalid=api.planCompose(options);assert.ok(invalid.diagnostics.some(item=>/Missing heading fragment: .\/canonical.md#details/.test(item.message)));
+  assert.throws(()=>api.applyChanges(invalid),/errors/);
+});
+
+test('targetMap applies once at the outer import boundary even for chained identities',t=>{
+  const root=make({'local.md':'# Local\n\n<!-- @include(./part.md) -->\n','part.md':'# Part\n\n<!-- @include(./child.md) -->\n','child.md':'# Child\n\n[Other](./other.md)\n','other.md':'# Other\n','canonical.md':'# Canonical\n','second.md':'# Second\n'});clean(t,root);
+  const plan=api.planCompose({root,inputs:['local.md'],operations:['include'],targetMap:{'other.md':'canonical.md','canonical.md':'second.md'}});assertGood(plan);
+  assert.match(plan.changes.find(change=>change.path==='local.md').content,/\[Other\]\(\.\/canonical.md\)/);
+});
+
+test('targetMap preserves unselected inherited import selection while relocating its directive',t=>{
+  const root=make({'docs/local.md':'# Local\n\n<!-- @include(../source/part.md) -->\n','source/part.md':'# Part\n\n[Other](./other.md#details)\n\n<!-- @embed(./other.md#details) -->\n','source/other.md':'# Original other\n\n## Details\nOriginal selection.\n','docs/canonical.md':'# Canonical\n\n## Details\nCanonical content.\n'});clean(t,root);
+  const plan=api.planCompose({root,inputs:['docs/local.md'],operations:['include'],targetMap:{'source/other.md':'docs/canonical.md'}});assertGood(plan);
+  const output=plan.changes.find(change=>change.path==='docs/local.md').content;
+  assert.match(output,/\[Other\]\(\.\/canonical.md#details\)/);
+  assert.match(output,/<!-- @embed\(\.\.\/source\/other.md#details\) -->/);
+  assert.doesNotMatch(output,/@embed\(\.\/canonical.md/);
+});
+
+test('targetMap does not follow symlink identities outside selected inputs',t=>{
+  const root=make({'local.md':'# Local\n\n<!-- @include(./source.md) -->\n','source.md':'# Source\n','target.md':'# Target\n'});clean(t,root);
+  try { fs.symlinkSync(path.join(root,'target.md'),path.join(root,'linked.md'),'file'); }
+  catch(error) { if(['EPERM','EACCES','ENOTSUP'].includes(error.code)) return t.skip('Host does not permit file symlinks'); throw error; }
+  const before=snapshot(root);
+  const plan=api.planCompose({root,inputs:['local.md'],operations:['include'],targetMap:{'source.md':'linked.md'}});
+  assert.ok(plan.diagnostics.some(item=>/Symlink or junction/.test(item.message)));assert.throws(()=>api.applyChanges(plan),/errors/);assert.deepEqual(snapshot(root),before);
+});
+
+test('BOM-prefixed link rebasing uses original source byte offsets',()=>{
+  const source=path.resolve('original/a.md');const destination=path.resolve('original/nested/a.md');
+  assert.equal(api.rebaseMarkdownLinks('\uFEFF# A\r\n[Link](./target.md#target)\r\n',source,destination),'\uFEFF# A\r\n[Link](../target.md#target)\r\n');
+});
+
+test('import region inspection identifies exact BOM-aware UTF-8 spans and ordered repeated regions',()=>{
+  const first='<!-- mdcomposer:include:start source="source.md" sha256="old" -->\r\nInherited café.\r\n<!-- mdcomposer:include:end -->';
+  const second='<!-- mdcomposer:embed:start source="source.md" sha256="old" -->\nInherited next.\n<!-- mdcomposer:embed:end -->';
+  const prefix='\uFEFF# Local\r\n\r\nAuthored \u{1F600}.  \n';const between='\r\n\r\nMiddle.\n\n';const contents=prefix+first+between+second+'\nAfter.\n';
+  const result=api.inspectImportRegions(contents);assert.deepEqual(result.diagnostics,[]);
+  assert.deepEqual(result.regions,[{kind:'include',start:prefix.length,end:prefix.length+first.length,sha256:api.sha256(Buffer.from(first,'utf8'))},{kind:'embed',start:prefix.length+first.length+between.length,end:prefix.length+first.length+between.length+second.length,sha256:api.sha256(Buffer.from(second,'utf8'))}]);
+  const outside=api.inspectImportRegions(contents.replace('Authored','Changed authored'));
+  assert.deepEqual(outside.regions.map(region=>region.sha256),result.regions.map(region=>region.sha256));
+  assert.notEqual(api.inspectImportRegions(contents.replace('Inherited café.','Edited payload.')).regions[0].sha256,result.regions[0].sha256);
+  assert.notEqual(api.inspectImportRegions(contents.replace('source="source.md"','source="edited.md"')).regions[0].sha256,result.regions[0].sha256);
+});
+
+test('import region inspection ignores code and inline prose examples and unrelated generated regions',()=>{
+  const contents='# Examples\n\n```md\n<!-- mdcomposer:include:start -->\nLiteral.\n<!-- mdcomposer:include:end -->\n```\n\n`<!-- mdcomposer:embed:start -->`\n\nText <!-- mdcomposer:include:start --> followed by prose.\nText <!-- mdcomposer:include:end --> followed by prose.\n\n<!-- mdcomposer:include:start --> followed by prose.\n<!-- mdcomposer:include:end --> followed by prose.\n\n    <!-- mdcomposer:embed:start -->\n\n<!-- mdcomposer:nav:start -->\nNavigation.\n<!-- mdcomposer:nav:end -->\n';
+  assert.deepEqual(api.inspectImportRegions(contents),{regions:[],diagnostics:[]});
+});
+
+test('import region inspection returns no partial identities when recognized standalone markers are malformed',()=>{
+  const valid='<!-- mdcomposer:include:start -->\nValid.\n<!-- mdcomposer:include:end -->\n\n';
+  for(const malformed of ['<!-- mdcomposer:include:start -->\nUnclosed.\n','<!-- mdcomposer:embed:end -->\n','<!-- mdcomposer:include:start -->\n<!-- mdcomposer:embed:end -->\n','<!-- mdcomposer:include:start -->\n<!-- mdcomposer:embed:start -->\n<!-- mdcomposer:embed:end -->\n<!-- mdcomposer:include:end -->\n','<!-- mdcomposer:include:begin -->\n','<!-- mdcomposer:embed -->\n','<!-- mdcomposer:include:start\nUnclosed comment.\n','<!-- mdcomposer:include:start -->\n```md\n<!-- mdcomposer:include:end -->\n```\n','<!-- mdcomposer:include:start -->\nText <!-- mdcomposer:include:end --> prose.\n']) {
+    const result=api.inspectImportRegions(valid+malformed);assert.deepEqual(result.regions,[],malformed);
+    assert.ok(result.diagnostics.some(item=>item.severity==='error'),malformed);
+  }
+});
+
+test('managed region reader leaves inline prose markers untouched and refuses malformed standalone import syntax',t=>{
+  const authored='# Local\n\nText <!-- mdcomposer:include:start --> authored prose.\n\nKeep this.\n\nText <!-- mdcomposer:include:end --> authored prose.\n';
+  const root=make({'local.md':authored});clean(t,root);
+  const options={root,inputs:['local.md'],operations:['include']};const plan=api.planCompose(options);assertGood(plan);assert.equal(plan.changes.length,0);
+  fs.writeFileSync(path.join(root,'host.md'),'# Host\n\n<!-- @include(./local.md) -->\n');
+  const imported=api.planCompose({...options,inputs:['host.md']});assertGood(imported);
+  const output=imported.changes.find(change=>change.path==='host.md').content;
+  assert.match(output,/Keep this/);assert.match(output,/Text <!-- mdcomposer:include:end --> authored prose/);
+  fs.writeFileSync(path.join(root,'local.md'),'# Local\n\n<!-- mdcomposer:include:begin -->\n');
+  const malformed=api.planCompose(options);assert.ok(malformed.diagnostics.some(item=>/Malformed generated marker/.test(item.message)));
+  assert.throws(()=>api.applyChanges(malformed),/errors/);
+});
+
+test('import region inspection is a pure read-only operation without repository IO',()=>{
+  const methods=['readFileSync','writeFileSync','statSync','lstatSync','readdirSync'];const originals=new Map(methods.map(method=>[method,fs[method]]));
+  try {
+    for(const method of methods)fs[method]=()=>{throw new Error('Unexpected filesystem IO: '+method);};
+    const result=api.inspectImportRegions('<!-- mdcomposer:include:start -->\nBody.\n<!-- mdcomposer:include:end -->');
+    assert.deepEqual(result.diagnostics,[]);assert.equal(result.regions.length,1);
+  } finally {for(const [method,original] of originals)fs[method]=original;}
+});
+
+test('import region inspection associates original standalone directive offsets and parsed target across whitespace only',()=>{
+  const prefix='\uFEFF# Host \u{1F600}\r\n\r\n';const directive='  <!-- @include( ./source%20name.md ) -->';const gap='\r\n \r\n';
+  const block='<!-- mdcomposer:include:start source="source%20name.md" -->\r\nPayload.\r\n<!-- mdcomposer:include:end -->';
+  const result=api.inspectImportRegions(prefix+directive+gap+block+'\r\n');assert.deepEqual(result.diagnostics,[]);assert.equal(result.regions.length,1);
+  assert.deepEqual(result.regions[0].directive,{start:prefix.length,end:prefix.length+directive.length,target:'./source%20name.md'});
+  assert.equal(result.regions[0].sha256,api.sha256(block));
+  const embedded='<!-- @embed(./source.md#details) -->\n'+block.replaceAll(':include:',':embed:');
+  assert.equal(api.inspectImportRegions(embedded).regions[0].directive.target,'./source.md#details');
+});
+
+test('import region inspection omits directive association for orphans, wrong kinds, code and intervening authored prose',()=>{
+  const block='<!-- mdcomposer:include:start -->\nPayload.\n<!-- mdcomposer:include:end -->';
+  for(const prefix of ['', '<!-- @embed(./wrong.md) -->\n', '<!-- @include(./source.md) -->\nIntervening prose.\n', 'Text <!-- @include(./source.md) -->\n', '`<!-- @include(./source.md) -->`\n', '```md\n<!-- @include(./source.md) -->\n```\n', '    <!-- @include(./source.md) -->\n\n', '<!-- @include(./older.md) -->\n<!-- @embed(./nearest.md) -->\n']) {
+    const result=api.inspectImportRegions(prefix+block);assert.deepEqual(result.diagnostics,[]);assert.equal(result.regions.length,1);assert.equal(result.regions[0].directive,undefined,prefix);
+  }
+  const previous='<!-- @include(./older.md) -->\n';const nearest='<!-- @include(./nearest.md) -->';
+  const result=api.inspectImportRegions(previous+nearest+'\n'+block);assert.equal(result.regions[0].directive.target,'./nearest.md');assert.equal(result.regions[0].directive.start,previous.length);
+});
 test('downstream tools can rebundle the ESM export as CommonJS',t=>{
   const root=make({});clean(t,root);const output=path.join(root,'consumer.cjs');
   require('esbuild').buildSync({stdin:{contents:'import { parseMetadata } from "./dist/index.js"; console.log(parseMetadata("# A").hasMetadata);',resolveDir:path.resolve(__dirname,'..')},bundle:true,platform:'node',format:'cjs',outfile:output,logLevel:'silent'});

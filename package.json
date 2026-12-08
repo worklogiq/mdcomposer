@@ -1,6 +1,6 @@
 {
   "name": "@worklogiq/mdcomposer",
-  "version": "0.1.0",
+  "version": "0.1.1-platform.1",
   "description": "Portable Markdown composition, navigation, metadata and local reference validation.",
   "type": "module",
   "license": "MIT",

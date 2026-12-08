@@ -27,6 +27,7 @@ export type Operation = 'include' | 'embed' | 'index' | 'metadata';
 export interface ComposeOptions extends ComposerOptions {
   outputDir?: string;
   operations?: Operation[];
+  targetMap?: Record<string, string>;
 }
 export interface PlannedChange {
   path: string;
@@ -56,3 +57,18 @@ export interface MarkdownLink {
   unresolvedReference?: string;
 }
 export interface LintResult { ok: boolean; diagnostics: Diagnostic[] }
+export interface ImportRegionIdentity {
+  kind: 'include' | 'embed';
+  start: number;
+  end: number;
+  sha256: string;
+  directive?: {
+    start: number;
+    end: number;
+    target: string;
+  };
+}
+export interface ImportRegionInspection {
+  regions: ImportRegionIdentity[];
+  diagnostics: Diagnostic[];
+}

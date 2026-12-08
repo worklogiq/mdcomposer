@@ -15,7 +15,14 @@ export interface AstNode {
   children?: AstNode[];
   position?: { start: { offset?: number; line: number; column: number }; end: { offset?: number; line: number; column: number } };
 }
-export const parseMarkdown = (contents: string): AstNode => fromMarkdown(contents) as unknown as AstNode;
+export const parseMarkdown = (contents: string): AstNode => {
+  const tree = fromMarkdown(contents) as unknown as AstNode;
+  if (contents.startsWith('\uFEFF')) visit(tree, node => {
+    if (node.position?.start.offset !== undefined) node.position.start.offset += 1;
+    if (node.position?.end.offset !== undefined) node.position.end.offset += 1;
+  });
+  return tree;
+};
 export const visit = (node: AstNode, callback: (node: AstNode) => void): void => {
   callback(node);
   for (const child of node.children ?? []) visit(child, callback);
@@ -138,17 +145,18 @@ export const decodePath = (value: string): string => { try { return decodeURICom
 
 const destinationRanges = (contents: string): { start: number; end: number }[] => {
   const events = postprocess(parse().document().write(preprocess()(contents, undefined, true)));
-  return events.flatMap(([event, token]) => event === 'enter' && ['resourceDestinationString', 'definitionDestinationString'].includes(token.type) && token.start.offset !== undefined && token.end.offset !== undefined ? [{ start: token.start.offset, end: token.end.offset }] : []);
+  const offset = contents.startsWith('\uFEFF') ? 1 : 0;
+  return events.flatMap(([event, token]) => event === 'enter' && ['resourceDestinationString', 'definitionDestinationString'].includes(token.type) && token.start.offset !== undefined && token.end.offset !== undefined ? [{ start: token.start.offset + offset, end: token.end.offset + offset }] : []);
 };
 
-export const rebaseMarkdownLinks = (contents: string, sourceFile: string, destinationFile: string, root?: string, targets?: Record<string, string>): string => {
+const rebaseMarkdownReferences = (contents: string, sourceFile: string, destinationFile: string, root: string | undefined, targets: Record<string, string> | undefined, mapDirectiveTargets: boolean): string => {
   const changes: { start: number; end: number; value: string }[] = [];
   const tree = parseMarkdown(contents);
   const ranges = destinationRanges(contents);
-  const rebaseDestination = (destination: string): string => {
+  const rebaseDestination = (destination: string, mapping: Record<string, string> | undefined): string => {
     const parts = splitLink(destination);
     const originalTarget = parts.pathname.startsWith('/') && root ? path.resolve(root, `.${decodePath(parts.pathname)}`) : parts.pathname ? path.resolve(path.dirname(sourceFile), decodePath(parts.pathname)) : sourceFile;
-    const target = targets?.[originalTarget] ?? originalTarget;
+    const target = mapping?.[originalTarget] ?? originalTarget;
     let relative = posix(path.relative(path.dirname(destinationFile), target));
     if (!relative.startsWith('.')) relative = `./${relative}`;
     return encodeURI(relative).replace(/[()]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`) + parts.query + (parts.fragment ? `#${parts.fragment}` : '');
@@ -157,7 +165,7 @@ export const rebaseMarkdownLinks = (contents: string, sourceFile: string, destin
     if (link.kind === 'reference' || externalLink(link.destination)) continue;
     const range = ranges.filter(candidate => candidate.start >= link.start && candidate.end <= link.end).at(-1);
     if (!range) continue;
-    changes.push({ start: range.start, end: range.end, value: rebaseDestination(link.destination) });
+    changes.push({ start: range.start, end: range.end, value: rebaseDestination(link.destination, targets) });
   }
   visit(tree, node => {
     if (node.type !== 'html' || !node.position) return;
@@ -174,9 +182,13 @@ export const rebaseMarkdownLinks = (contents: string, sourceFile: string, destin
     const argumentStart = raw.indexOf(`@${directive[1]}(`) + directive[1].length + 2;
     const leadingSpace = directive[2].length - directive[2].trimStart().length;
     const start = nodeStart + argumentStart + leadingSpace;
-    changes.push({ start, end: start + destination.length, value: rebaseDestination(destination) });
+    changes.push({ start, end: start + destination.length, value: rebaseDestination(destination, mapDirectiveTargets ? targets : undefined) });
   });
   let output = contents;
   for (const change of changes.sort((a, b) => b.start - a.start)) output = output.slice(0, change.start) + change.value + output.slice(change.end);
   return output;
 };
+
+export const rebaseMarkdownLinks = (contents: string, sourceFile: string, destinationFile: string, root?: string, targets?: Record<string, string>): string => rebaseMarkdownReferences(contents, sourceFile, destinationFile, root, targets, true);
+
+export const rebaseImportedMarkdownLinks = (contents: string, sourceFile: string, destinationFile: string, root: string, targets: Record<string, string> | undefined): string => rebaseMarkdownReferences(contents, sourceFile, destinationFile, root, targets, false);
