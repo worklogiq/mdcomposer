@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'yaml';
-import type { ComposeOptions, ComposePlan, ComposerConfig, ComposerOptions, Diagnostic, LintResult, Operation } from './composer.types.js';
+import type { ComposeOptions, ComposePlan, ComposerConfig, ComposerOptions, Diagnostic, ImportRegionInspection, LintResult } from './composer.types.js';
 import { globMatch, inside, markdownFiles, posix, safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { decodePath, externalLink, extractMarkdownLinks, headings, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
+import { decodePath, externalLink, extractMarkdownLinks, headings, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
 import type { AstNode } from './markdown.parser.js';
 import type { MetadataResult } from './composer.types.js';
 
@@ -19,21 +19,51 @@ const titleOf = (contents: string, filename: string): string => {
   return node ? nodeText(node) : path.basename(filename, '.md').replace(/[-_]/g, ' ');
 };
 const normalize = (contents: string): string => contents.replace(/\r\n/g, '\n');
+const lineEnding = (contents: string, offset = 0): string => /\r\n|\n/.exec(contents.slice(offset))?.[0] ?? /\r\n|\n/.exec(contents)?.[0] ?? '\n';
+const generatedLines = (contents: string, ending: string): string => normalize(contents).replace(/\n/g, ending);
 
-interface Region { start: number; end: number; kind: string }
-const managedRegions = (contents: string, kinds: string[]): Region[] => {
-  const result: Region[] = [];
-  let open: { start: number; kind: string } | undefined;
-  visit(parseMarkdown(contents), node => {
+interface CompositionDirective {
+  kind: 'include' | 'embed';
+  start: number;
+  end: number;
+  target: string;
+  standalone: boolean;
+}
+const readCompositionDirective = (contents: string, node: AstNode): CompositionDirective | undefined => {
+  if (node.type !== 'html' || !node.position) return;
+  const match = /^<!--\s*@(include|embed)\(([^)]+)\)\s*-->$/.exec(node.value?.trim() ?? '');
+  if (!match) return;
+  const start = node.position.start.offset!;
+  const end = node.position.end.offset!;
+  const lineStart = contents.lastIndexOf('\n', start - 1) + 1;
+  const lineEnd = contents.indexOf('\n', end);
+  const standalone = !contents.slice(lineStart, start).trim() && !contents.slice(end, lineEnd < 0 ? contents.length : lineEnd).trim();
+  return { kind: match[1] === 'include' ? 'include' : 'embed', start, end, target: match[2].trim(), standalone };
+};
+
+interface Region<Kind extends string = string> { start: number; end: number; kind: Kind }
+const managedRegions = <Kind extends string>(contents: string, kinds: readonly Kind[], tree = parseMarkdown(contents)): Region<Kind>[] => {
+  const result: Region<Kind>[] = [];
+  let open: { start: number; kind: Kind } | undefined;
+  visit(tree, node => {
     if (node.type !== 'html' || !node.position) return;
     const value = node.value?.trim() ?? '';
+    const candidate = /^<!--\s*mdcomposer:([a-z]+)(?=[:\s]|-->)/.exec(value);
+    const kind = candidate && kinds.find(kind => kind === candidate[1]);
+    if (!kind) return;
+    const start = node.position.start.offset!;
+    const commentClose = contents.indexOf('-->', start);
+    const end = commentClose < 0 ? node.position.end.offset! : commentClose + 3;
+    const lineStart = contents.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = contents.indexOf('\n', end);
+    if (contents.slice(lineStart, start).trim() || contents.slice(end, lineEnd < 0 ? contents.length : lineEnd).trim()) return;
     const match = /^<!--\s*mdcomposer:([a-z]+):(start|end)(?:\s+[^>]*?)?\s*-->$/.exec(value);
-    if (!match || !kinds.includes(match[1])) return;
+    if (!match) throw new Error(`Malformed generated marker: ${kind}`);
     if (match[2] === 'start') {
-      if (open) throw new Error(`Nested or mismatched generated markers: ${match[1]}`);
-      open = { start: node.position.start.offset!, kind: match[1] };
+      if (open) throw new Error(`Nested or mismatched generated markers: ${kind}`);
+      open = { start, kind };
     } else {
-      if (!open || open.kind !== match[1]) throw new Error(`Generated end marker has no matching start: ${match[1]}`);
+      if (!open || open.kind !== kind) throw new Error(`Generated end marker has no matching start: ${kind}`);
       result.push({ start: open.start, end: node.position.end.offset!, kind: open.kind });
       open = undefined;
     }
@@ -42,17 +72,37 @@ const managedRegions = (contents: string, kinds: string[]): Region[] => {
   return result;
 };
 
+export const inspectImportRegions = (contents: string): ImportRegionInspection => {
+  try {
+    if (typeof contents !== 'string') throw new Error('Expected Markdown text.');
+    const tree = parseMarkdown(contents);
+    const directives: CompositionDirective[] = [];
+    visit(tree, node => {
+      const directive = readCompositionDirective(contents, node);
+      if (directive?.standalone) directives.push(directive);
+    });
+    const regions = managedRegions(contents, ['include', 'embed'] as const, tree).map(region => {
+      const preceding = directives.filter(directive => directive.kind === region.kind && directive.end <= region.start && !contents.slice(directive.end, region.start).trim()).at(-1);
+      const directive = preceding ? { start: preceding.start, end: preceding.end, target: preceding.target } : undefined;
+      return { ...region, sha256: sha256(contents.slice(region.start, region.end)), ...(directive ? { directive } : {}) };
+    });
+    return { regions, diagnostics: [] };
+  } catch (error) { return { regions: [], diagnostics: [message('managed-regions', '', error)] }; }
+};
+
 const stripImportPayloads = (contents: string): string => {
   let output = contents;
   for (const region of managedRegions(contents, ['include', 'embed']).sort((a, b) => b.start - a.start)) {
-    const start = region.start > 0 && contents[region.start - 1] === '\n' ? region.start - 1 : region.start;
+    const precedingEnd = contents.slice(0, region.start);
+    const newlineLength = precedingEnd.endsWith('\r\n') ? 2 : precedingEnd.endsWith('\n') ? 1 : 0;
+    const start = region.start - newlineLength;
     output = output.slice(0, start) + output.slice(region.end);
   }
   return output;
 };
 
 const stripMachineContent = (contents: string): string => {
-  const ranges = managedRegions(contents, ['nav', 'index']);
+  const ranges: Region[] = managedRegions(contents, ['nav', 'index']);
   visit(parseMarkdown(contents), node => {
     if (node.type === 'html' && node.position && /^<!--\s*mdcomposer:meta(?:\s|$)/.test(node.value ?? '')) ranges.push({ start: node.position.start.offset!, end: node.position.end.offset!, kind: 'metadata' });
   });
@@ -180,12 +230,38 @@ const addMetadata = (contents: string, file: string, config: ComposerConfig): st
   if (parseMetadata(contents).hasMetadata) return contents;
   const data: Record<string, unknown> = { title: titleOf(contents, file), audience: config.defaultAudience ?? 'internal', index: { include: path.basename(file) !== 'index.md' } };
   if (config.requiredMetadata?.includes('state')) data.state = 'draft';
-  const block = metadataBlock(data, config.metadataFormat ?? 'comment');
-  if (config.metadataFormat === 'frontmatter') return `${block}\n\n${contents.trimStart()}`;
+  const ending = lineEnding(contents);
+  const block = generatedLines(metadataBlock(data, config.metadataFormat ?? 'comment'), ending);
+  const prefixOffset = contents.startsWith('\uFEFF') ? 1 : 0;
+  if (config.metadataFormat === 'frontmatter') return `${contents.slice(0, prefixOffset)}${block}${ending}${ending}${contents.slice(prefixOffset)}`;
   const heading = parseMarkdown(contents).children?.find(node => node.type === 'heading');
-  if (!heading?.position) return `${block}\n\n${contents.trimStart()}`;
+  if (!heading?.position) return `${contents.slice(0, prefixOffset)}${block}${ending}${ending}${contents.slice(prefixOffset)}`;
   const offset = heading.position.end.offset!;
-  return `${contents.slice(0, offset)}\n\n${block}\n\n${contents.slice(offset).trimStart()}`;
+  return `${contents.slice(0, offset)}${ending}${ending}${block}${contents.slice(offset)}`;
+};
+
+const compositionTargets = (root: string, selected: Record<string, string> | undefined): Map<string, string> => {
+  const targets = new Map<string, string>();
+  if (selected === undefined) return targets;
+  if (!selected || typeof selected !== 'object' || Array.isArray(selected)) throw new Error('Composition targetMap must be a relative path mapping.');
+  const identities = new Set<string>();
+  const checkedIdentity = (value: string): string => {
+    if (typeof value !== 'string' || /[?#]/.test(value) || value.replace(/\\/g, '/').split('/').includes('..') || externalLink(value)) throw new Error(`Invalid composition targetMap identity: ${value}`);
+    const absolute = safePath(root, value);
+    if (!absolute.toLowerCase().endsWith('.md')) throw new Error(`Composition targetMap requires Markdown identities: ${value}`);
+    if (fs.existsSync(absolute) && !fs.statSync(absolute).isFile()) throw new Error(`Composition targetMap identity is not a file: ${value}`);
+    return posix(path.relative(root, absolute));
+  };
+  for (const [source, target] of Object.entries(selected)) {
+    const sourceFile = checkedIdentity(source);
+    const targetFile = checkedIdentity(target);
+    const identity = sourceFile.toLowerCase();
+    if (identities.has(identity)) throw new Error(`Duplicate composition targetMap identity: ${source}`);
+    identities.add(identity);
+    if (!fs.existsSync(safePath(root, sourceFile))) throw new Error(`Composition targetMap source does not exist: ${source}`);
+    targets.set(sourceFile, targetFile);
+  }
+  return targets;
 };
 
 export const planCompose = (options: ComposeOptions): ComposePlan => {
@@ -195,6 +271,8 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
     plan.root = safeRoot(options.root);
     const root = plan.root;
     if (plan.operations.some(operation => !['include', 'embed', 'index', 'metadata'].includes(operation))) throw new Error('Unknown composition operation.');
+    const targetMap = compositionTargets(root, options.targetMap);
+    const absoluteTargets = Object.fromEntries([...targetMap].map(([source, target]) => [path.resolve(root, source), path.resolve(root, target)]));
     const originals = new Map<string, string>();
     const files = markdownFiles(root, options.inputs, config);
     const load = (file: string): string => {
@@ -208,13 +286,18 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
       return originals.get(file)!;
     };
     for (const file of files) load(file);
+    for (const [source, target] of targetMap) {
+      load(source);
+      if (fs.existsSync(safePath(root, target))) load(target);
+    }
     const configuredRoots = config.roots?.length ? config.roots : ['.'];
     const ownerRoot = (file: string): string => configuredRoots.filter(candidate => inside(safePath(root, candidate), safePath(root, file))).sort((a, b) => b.length - a.length)[0] ?? '.';
     const expand = (file: string, stack: string[], wrap: boolean, section?: string): string => {
       if (stack.includes(file)) throw new Error(`Import cycle: ${[...stack, file].join(' -> ')}`);
       if (stack.length >= (config.maxDepth ?? 32)) throw new Error(`Import depth exceeds ${config.maxDepth ?? 32}.`);
-      const original = normalize(load(file));
-      let contents = stripImportPayloads(original);
+      const original = wrap ? load(file) : normalize(load(file));
+      const inheritedRegions = wrap ? managedRegions(original, ['include', 'embed']) : [];
+      let contents = wrap ? original : stripImportPayloads(original);
       if (!wrap) contents = stripMachineContent(contents);
       if (section) {
         const entries = headings(contents);
@@ -232,19 +315,15 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
       const replacements: { start: number; end: number; content: string }[] = [];
       let expandedBytes = Buffer.byteLength(contents, 'utf8');
       visit(parseMarkdown(contents), node => {
-        if (node.type !== 'html' || !node.position) return;
-        const directive = /^<!--\s*@(include|embed)\(([^)]+)\)\s*-->$/.exec(node.value?.trim() ?? '');
-        if (!directive || !plan.operations.includes(directive[1] as Operation)) return;
-        const start = node.position.start.offset!;
-        const end = node.position.end.offset!;
-        const lineStart = contents.lastIndexOf('\n', start - 1) + 1;
-        const lineEnd = contents.indexOf('\n', end);
-        if (contents.slice(lineStart, start).trim() || contents.slice(end, lineEnd < 0 ? contents.length : lineEnd).trim()) throw new Error('Composition directives must occupy a standalone line.');
-        const destination = directive[2].trim();
+        const directive = readCompositionDirective(contents, node);
+        if (!directive || !plan.operations.includes(directive.kind)) return;
+        const { start, end, target: destination } = directive;
+        if (inheritedRegions.some(region => start >= region.start && end <= region.end)) return;
+        if (!directive.standalone) throw new Error('Composition directives must occupy a standalone line.');
         if (!destination || destination.startsWith('/') || externalLink(destination)) throw new Error(`Import must be a relative Markdown path: ${destination}`);
         const parsed = splitLink(destination);
         if (parsed.query) throw new Error(`Import queries are not supported: ${destination}`);
-        if (directive[1] === 'include' && parsed.fragment) throw new Error('Include accepts a complete Markdown file; use embed for a heading section.');
+        if (directive.kind === 'include' && parsed.fragment) throw new Error('Include accepts a complete Markdown file; use embed for a heading section.');
         const target = relativeTarget(root, file, destination);
         if (!target.file.toLowerCase().endsWith('.md')) throw new Error(`Import must target a Markdown file: ${destination}`);
         const source = load(target.file);
@@ -255,12 +334,17 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
             if (!hasPublicMarker(source)) throw new Error(`Public cross-root import requires <!-- @public -->: ${destination}`);
           }
         }
-        const payload = rebaseMarkdownLinks(expand(target.file, [...stack, file], false, target.fragment || undefined), path.resolve(root, target.file), path.resolve(root, file), root).trim();
+        const payload = rebaseImportedMarkdownLinks(expand(target.file, [...stack, file], false, target.fragment || undefined), path.resolve(root, target.file), path.resolve(root, file), root, wrap ? absoluteTargets : undefined).trim();
         const provenance = sha256(stripMachineContent(stripImportPayloads(normalize(source))));
-        const content = wrap ? `${node.value?.trim()}\n<!-- mdcomposer:${directive[1]}:start source="${encodeURI(target.file)}" sha256="${provenance}" -->\n${payload}\n<!-- mdcomposer:${directive[1]}:end -->` : payload;
-        expandedBytes += Buffer.byteLength(content, 'utf8') - Buffer.byteLength(contents.slice(start, end), 'utf8');
+        const existingRegion = inheritedRegions.find(region => region.kind === directive.kind && region.start >= end && !contents.slice(end, region.start).trim());
+        const ending = lineEnding(contents, existingRegion?.start ?? end);
+        const block = `<!-- mdcomposer:${directive.kind}:start source="${encodeURI(target.file)}" sha256="${provenance}" -->${ending}${generatedLines(payload, ending)}${ending}<!-- mdcomposer:${directive.kind}:end -->`;
+        const content = wrap ? existingRegion ? block : ending + block : payload;
+        const replacementStart = wrap ? existingRegion?.start ?? end : start;
+        const replacementEnd = wrap ? existingRegion?.end ?? end : end;
+        expandedBytes += Buffer.byteLength(content, 'utf8') - Buffer.byteLength(contents.slice(replacementStart, replacementEnd), 'utf8');
         if (expandedBytes > (config.maxExpansionBytes ?? 10 * 1024 * 1024)) throw new Error(`Expanded document exceeds ${config.maxExpansionBytes ?? 10 * 1024 * 1024} bytes.`);
-        replacements.push({ start, end, content });
+        replacements.push({ start: replacementStart, end: replacementEnd, content });
       });
       for (const replacement of replacements.sort((a, b) => b.start - a.start)) contents = contents.slice(0, replacement.start) + replacement.content + contents.slice(replacement.end);
       if (Buffer.byteLength(contents, 'utf8') > (config.maxExpansionBytes ?? 10 * 1024 * 1024)) throw new Error(`Expanded document exceeds ${config.maxExpansionBytes ?? 10 * 1024 * 1024} bytes.`);
@@ -307,7 +391,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
             const regions = managedRegions(existing, ['index']);
             if (regions.length > 1) throw new Error('An index document may have only one generated index block.');
             if (regions.length) {
-              const updated = `${existing.slice(0, regions[0].start).trimEnd()}\n\n${block}${existing.slice(regions[0].end).trim() ? `\n\n${existing.slice(regions[0].end).trim()}` : ''}\n`;
+              const updated = existing.slice(0, regions[0].start) + generatedLines(block, lineEnding(existing, regions[0].start)) + existing.slice(regions[0].end);
               documents.set(index, addMetadata(updated, index, { ...config, defaultAudience: indexAudience }));
             }
           } else {
@@ -324,14 +408,18 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
           if (regions.length > 1) throw new Error('A document may have only one generated navigation block.');
           const relativeHome = posix(path.relative(path.dirname(path.resolve(root, file)), path.resolve(root, ownerRoot(file))));
           const block = `<!-- mdcomposer:nav:start -->\n[Home](${relativeHome ? `${relativeHome}/` : './'}index.md) | [Up](./index.md)\n<!-- mdcomposer:nav:end -->`;
-          if (regions.length) documents.set(file, `${contents.slice(0, regions[0].start).trimEnd()}\n\n${block}${contents.slice(regions[0].end).trim() ? `\n\n${contents.slice(regions[0].end).trim()}` : ''}\n`);
+          if (regions.length) documents.set(file, contents.slice(0, regions[0].start) + generatedLines(block, lineEnding(contents, regions[0].start)) + contents.slice(regions[0].end));
           else {
             const heading = parseMarkdown(contents).children?.find(node => node.type === 'heading');
-            const end = heading?.position?.end.offset ?? 0;
-            documents.set(file, `${contents.slice(0, end).trimEnd()}${end ? '\n\n' : ''}${block}\n\n${contents.slice(end).trim()}\n`.replace(/\n+$/, '\n'));
+            const end = heading?.position?.end.offset ?? (contents.startsWith('\uFEFF') ? 1 : 0);
+            const ending = lineEnding(contents, end);
+            documents.set(file, contents.slice(0, end) + (heading ? ending + ending : '') + generatedLines(block, ending) + (heading ? '' : ending + ending) + contents.slice(end));
           }
         } catch (error) { plan.diagnostics.push(message('navigation', file, error)); }
       }
+    }
+    for (const target of targetMap.values()) {
+      if (!documents.has(target) && !fs.existsSync(safePath(root, target))) throw new Error(`Composition targetMap target does not exist: ${target}`);
     }
     plan.diagnostics.push(...lintVirtual(root, documents, [...documents.keys()], config, load).diagnostics);
     const projected = new Map<string, string>();

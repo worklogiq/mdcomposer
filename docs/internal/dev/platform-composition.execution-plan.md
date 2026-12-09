@@ -1,0 +1,56 @@
+# Platform composition contract delivery
+
+<!-- mdcomposer:meta
+title: Platform composition contract delivery
+state: active
+audience: public
+owner: WorkLogiq
+-->
+
+## Accepted scope and provenance
+
+The December 7, 2026 WorkLogiq alignment report and maintainer response authorize bounded authored-byte preservation and canonical target mapping for Stavel philosophy composition. The [composition contract](../../../skills/mdcomposer/references/composition.guide.md) remains the executable behavior owner. No individual stories are generated for this initiative.
+
+This implementation is AI-authored from those accepted requirements. Its transformation choices require source review; deterministic hash preflight and fixtures verify concrete behavior rather than establishing semantic policy fidelity. Stavel continues to own detecting unexpected managed-region edits, semantic reconciliation, journaling and recovery. mdcomposer does not gain transactional writes or network access.
+
+## PLAN and ownership
+
+The primary coordinator owns branches, public API contracts, dependency versions, manifests, lockfiles and integration. The M1 implementation specialist owns composition/parser implementation, focused composition/distribution fixtures and this contract/evidence update. A fresh specialist must review the actual diff and rerun affected checks before integration acceptance.
+
+1. Reproduce authored-byte loss and absent mapping with fixtures before implementation.
+2. Refresh managed marker spans without whole-document newline conversion or whitespace trimming; retain UTF-8 BOM offsets and unselected operation regions.
+3. Expose the approved library `targetMap` while retaining import source identity, existing AST/resource/containment guarantees, full-plan refusal and stale-source checks.
+4. Qualify nested mapping, projected canonical targets, CRLF/LF/mixed documents, repeat application and installed/relocated runtime behavior.
+5. Record actual verification and remaining independent review/release work.
+
+## Acceptance and verification
+
+Authored bytes outside generated spans remain exact on initial insertion and refresh. Mapping affects inherited parsed destinations once, preserves query/fragment/provenance semantics, refuses invalid identities without writes, and validates against projected canonical headings. Existing mapped files participate in saved-plan hash checks. Existing composition, preflight, public/private separation and resource limits remain required.
+
+The initial targeted run reproduced six failures against the prior implementation: authored include/embed bytes, existing index/navigation bytes, first metadata/navigation insertion, imported canonical mapping, staged nested mapping and invalid-map refusal. Subsequent fixtures additionally cover existing mixed marker boundaries, unselected operation preservation, BOM link offsets, stale canonical targets, projected headings, chained maps and unselected symlink targets.
+
+On December 7, 2026, `npm run check` passed TypeScript validation and all 52 tests on Windows with Node 20.19.6, with no skipped tests. The distribution tests exercised the new byte-preservation and mapping behavior from an offline-installed npm tarball, and byte-preserving composition from the relocated standalone skill. Maintained Markdown validation passed with `node dist/mdcomposer.cli.cjs lint --root . --input README.md --input AGENTS.md --input docs --input skills`.
+
+Fresh independent source review reproduced one defect: an unselected nested import directive incorrectly followed the canonical link map. A failing regression established the source-selection change before correction. Composition now uses internal parser routing that maps ordinary link destinations while only relocating import directives; the existing public rebasing helper retains its established source-move behavior. Final post-correction verification is recorded below before integration. Linux/other Node matrix execution is not claimed. The package version and vendored artifact identity remain coordinator-owned; no npm publication is performed by this slice.
+
+Post-correction `npm run check` passed TypeScript validation and all 53 tests with zero skips, including the new import-selection regression. Maintained Markdown lint and `git diff --check` also passed. The independent reviewer must verify this correction before coordinator artifact integration.
+
+## M1.1: Read-only accepted-region identities
+
+The coordinator selected a bounded prerequisite for Stavel's last-accepted generated-region checks: expose `inspectImportRegions(contents)` from the existing mdcomposer marker reader. The approved public interface is coordinator-owned. Implementation owns the shared reader, inspection wrapper, fixtures and contract update; no second marker/composition parser, filesystem/network effects or semantic policy reconciliation is introduced. The earlier qualified `0.1.1-platform.0` artifact remains separate from this source increment; its successor is selected centrally after independent review.
+
+The plan is to establish exact marker-inclusive UTF-8 digests over original BOM-aware JavaScript string spans, preserve code/prose contexts, return ordered identities, and return no partial identities after malformed markers. Tests first reproduced the absent helper and two existing reader defects: malformed standalone `mdcomposer:include:begin` syntax was silently ignored, while importing source containing inline prose marker examples removed the authored text between them. The shared AST reader now ignores authored inline/fenced/indented examples and refuses malformed recognized standalone machine markers; nested/mismatched/unclosed protections remain.
+
+New fixtures cover marker/body edits, authored outside edits, BOM/CRLF/non-ASCII offsets, ordered regions, code/prose context, malformed/nested/mismatched/incomplete markers, no partial results, and a pure read-only operation with filesystem methods set to fail if invoked. The offline installed-tarball fixture also exercises inspection against composed output. Post-change validation results are recorded before handoff.
+
+The coordinator additionally selected optional association with the nearest preceding standalone include/embed directive of the same kind, separated only by whitespace. A single extracted directive AST matcher now serves composition and inspection; the inspector uses the same parsed tree for region and directive inspection. Association returns original offsets and the same trimmed target, leaving orphan regions without an owner pointer for the migration host to reject. No source path is resolved or loaded. Tests first reproduced absent association, then cover BOM/CRLF/non-ASCII offsets, include/embed targets, nearest-match behavior, wrong kinds, code/prose contexts and intervening authored text.
+
+Final M1.1 author verification on Windows/Node 20.19.6: `npm run check` passed TypeScript validation and all 60 tests, with zero skips. The offline-installed packed consumer exercised exact region digests and directive association. Maintained Markdown lint and `git diff --check` passed. Fresh independent review, successor-artifact selection/pinning and Linux matrix qualification remain pending; these checks do not claim Stavel adoption/update safety is implemented.
+
+## Current integrated checkpoint — December 8, 2026
+
+The earlier M1.1 author handoff above is historical. Implementation and fresh independent source review are qualified: all 60 cases passed on Windows and all 60 passed on Linux, with zero skips. The December 8 resume audit compared all 23 maintained files against the retained Linux input snapshot and found exact byte matches. A bounded fresh packed review also passed authored BOM and mixed CRLF/LF preservation on insertion and refresh, canonical target mapping with unselected import retention, exact region inspection and whole-plan stale-source refusal. These checks reuse the completed matrices; they do not replace semantic policy or product acceptance.
+
+Stavel now selects and vendors the reviewed, unpublished `0.1.1-platform.1` successor. Its archive is 933,032 bytes across 20 files, SHA-256 `9b26cd31ff5d0df2c51991893542d09684ffc69f0c0d688d1230be6b9b1fef02`; its package-lock integrity and current composer/parser source-map bytes match. The older `0.1.1-platform.0` remains a distinct retained historical/recovery input. No npm publication or immutable upstream release is claimed for either candidate.
+
+This current-state reconciliation is AI-authored judgment based on the approved alignment and exact source/artifact review. Implementation is complete; the next action is primary review and scoped delivery of the existing `feat/platform-composition-contract` changes, followed by global M8 and consumer acceptance reconciliation. Historical failures, review checkpoints and source provenance remain intact. Branch delivery, public publication and product acceptance are separate gates; this update authorizes no public release.
