@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "roots": ["src"],
+    "extensions": [".ts"],
+    "naming": { "shape": "typed", "identifierCase": "kebab" },
+    "roles": ["cli", "parser", "util", "types", "service"]
+  },
+  "rules": {
+    "doc-naming": { "enabled": true, "severity": "error" },
+    "encoding": {
+      "enabled": true,
+      "severity": "error",
+      "roots": ["src", "docs", "skills", "README.md", "AGENTS.md"]
+    },
+    "source-naming": {
+      "enabled": true,
+      "severity": "error",
+      "allowedNames": ["index"]
+    }
+  }
+}

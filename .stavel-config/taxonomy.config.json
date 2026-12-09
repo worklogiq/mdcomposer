@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "documentation": {
+    "roots": ["docs", "skills"],
+    "naming": { "shape": "typed", "identifierCase": "kebab" },
+    "kinds": ["guide", "overview", "execution-plan", "recon", "story"],
+    "owners": [{ "id": "mdcomposer", "role": "product", "path": "docs/internal/dev" }],
+    "exceptions": ["SKILL.md", "README.md", "AGENTS.md", "index.md"]
+  }
+}

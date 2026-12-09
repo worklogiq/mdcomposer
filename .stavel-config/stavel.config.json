@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "topics": {
+    "taxonomy": "taxonomy.config.json",
+    "tooling": "tooling.config.json",
+    "workflow": "workflow.config.json"
+  }
+}

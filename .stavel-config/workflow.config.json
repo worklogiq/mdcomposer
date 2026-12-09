@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "workflow": {
+    "work": {
+      "backend": "markdown",
+      "participation": "on-demand",
+      "roots": [
+        "docs/internal/dev"
+      ]
+    }
+  }
+}
