@@ -23,6 +23,14 @@ The primary coordinator owns branches, public API contracts, dependency versions
 4. Qualify nested mapping, projected canonical targets, CRLF/LF/mixed documents, repeat application and installed/relocated runtime behavior.
 5. Record actual verification and remaining independent review/release work.
 
+## December 9 local governance cutover
+
+The ecosystem-cutover brief authorizes a lightweight repository-owned Stavel configuration while preserving this library's npm workflow, descriptive source suffixes, typed documentation, separate test layout and mdcomposer skill ownership. Configuration-only topics select those existing conventions and encoding checks; no Stavel runtime dependency, framework baseline, application architecture, hook activation or additional installed skill is introduced.
+
+AI-assisted policy mapping warning: these topic selections are nondeterministic agent judgments from the user's December 9 brief and existing AGENTS instructions. The concrete configuration diff and checks support those selections; deterministic configuration validation does not establish semantic authority. New policy is outside the package's explicit file membership and leaves the runtime version unchanged.
+
+Observed verification: `npm run check` passed typecheck and all 60 tests, including packed offline installation and relocated skill operation. `node dist/mdcomposer.cli.cjs lint --root . --input README.md --input AGENTS.md --input docs --input skills` passed after the instruction update. The source-built Stavel `lintRepository` operation resolved the canonical topics, selected exactly doc-naming/encoding/source-naming and returned no diagnostics. Root integration still owns qualification against the final packed Stavel artifact and installed CLI identity. Clean source at commit 2cd412df2f49c6a28e181091ff1a1e9e4aceccff rebuilt byte-identical ESM, CommonJS and CLI artifacts to Stavel's pinned platform.1 dependency archive.
+
 ## Acceptance and verification
 
 Authored bytes outside generated spans remain exact on initial insertion and refresh. Mapping affects inherited parsed destinations once, preserves query/fragment/provenance semantics, refuses invalid identities without writes, and validates against projected canonical headings. Existing mapped files participate in saved-plan hash checks. Existing composition, preflight, public/private separation and resource limits remain required.
