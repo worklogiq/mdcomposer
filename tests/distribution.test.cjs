@@ -34,6 +34,11 @@ test('packed package installs offline and exposes both library formats and CLI',
   assert.ok(npm,'Run distribution tests through npm test so npm_execpath is available.');
   const packed=run([npm,'pack','--ignore-scripts','--json','--pack-destination',directory],{cwd:root});assert.equal(packed.status,0,packed.stderr);
   const metadata=JSON.parse(packed.stdout)[0];assert.ok(metadata.files.some(item=>item.path==='dist/index.cjs'));assert.ok(metadata.files.some(item=>item.path==='skills/mdcomposer/SKILL.md'));
+  const paths = new Set(metadata.files.map(file => file.path));
+  for (const entry of ['README.md', 'docs/README.md', 'skills/mdcomposer/references/composition.guide.md'])
+    assert.ok(paths.has(entry), 'Missing consumer entry: ' + entry);
+  for (const local of ['src/README.md', 'tests/README.md', 'scripts/README.md'])
+    assert.ok(!paths.has(local), 'Checkout-only guide in package: ' + local);
   assert.equal(metadata.files.some(item=>item.path.startsWith('node_modules/')),false);
   const consumer=path.join(directory,'consumer');fs.mkdirSync(consumer);fs.writeFileSync(path.join(consumer,'package.json'),'{}\n');
   const installed=run([npm,'install','--ignore-scripts','--offline','--no-audit','--no-fund',path.join(directory,metadata.filename)],{cwd:consumer});assert.equal(installed.status,0,installed.stderr);

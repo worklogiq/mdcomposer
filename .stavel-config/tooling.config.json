@@ -7,6 +7,12 @@
     "roles": ["cli", "parser", "util", "types", "service"]
   },
   "rules": {
+    "readme": {
+      "enabled": true,
+      "severity": "error",
+      "headings": [],
+      "files": ["README.md", "docs/README.md", "scripts/README.md", "src/README.md", "tests/README.md"]
+    },
     "doc-naming": { "enabled": true, "severity": "error" },
     "encoding": {
       "enabled": true,
