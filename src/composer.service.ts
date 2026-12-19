@@ -267,6 +267,7 @@ const compositionTargets = (root: string, selected: Record<string, string> | und
 export const planCompose = (options: ComposeOptions): ComposePlan => {
   const plan: ComposePlan = { format: 1, root: path.resolve(options.root), sources: {}, changes: [], diagnostics: [], operations: options.operations ?? ['include', 'embed', 'index'] };
   const config = options.config ?? {};
+  const publicProjection = config.audience !== 'all' && config.audience === (config.publicAudience ?? 'public');
   try {
     plan.root = safeRoot(options.root);
     const root = plan.root;
@@ -350,18 +351,44 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
       if (Buffer.byteLength(contents, 'utf8') > (config.maxExpansionBytes ?? 10 * 1024 * 1024)) throw new Error(`Expanded document exceeds ${config.maxExpansionBytes ?? 10 * 1024 * 1024} bytes.`);
       return contents;
     };
+    const selected = (contents: string) => !config.audience || config.audience === 'all' || audienceOf(contents, config) === config.audience;
+    const prepare = (file: string): string => {
+      const original = load(file);
+      if (!selected(original)) return original;
+      if (publicProjection) {
+        // Stale generated text has no independent audience. Every span must have a refresh path.
+        const regions = managedRegions(original, ['include', 'embed', 'nav', 'index'] as const);
+        for (const region of regions) {
+          if (region.kind === 'nav' || region.kind === 'index') {
+            const expected = path.basename(file) === 'index.md' ? 'index' : 'nav';
+            if (region.kind !== expected || !plan.operations.includes('index')) throw new Error('Public projection must refresh navigation and index regions.');
+          } else if (!plan.operations.includes(region.kind)) throw new Error(`Public projection must refresh ${region.kind} regions.`);
+        }
+        const inspected = inspectImportRegions(original);
+        if (inspected.diagnostics.length) throw new Error(inspected.diagnostics[0].message);
+        for (const region of inspected.regions) {
+          if (!region.directive) throw new Error(`Public ${region.kind} region requires an adjacent matching directive.`);
+          const marker = original.slice(region.start, original.indexOf('-->', region.start));
+          const source = /\s+source="([^"]*)"/.exec(marker);
+          if (source && source[1] !== encodeURI(relativeTarget(root, file, region.directive.target).file)) {
+            throw new Error(`Public ${region.kind} source does not match its directive.`);
+          }
+        }
+      }
+      let contents = plan.operations.some(operation => operation === 'include' || operation === 'embed') ? expand(file, [], true) : original;
+      if (plan.operations.includes('metadata')) contents = addMetadata(contents, file, config);
+      return contents;
+    };
     const documents = new Map<string, string>();
     for (const file of files) {
       try {
-        let contents = plan.operations.some(operation => operation === 'include' || operation === 'embed') ? expand(file, [], true) : load(file);
-        if (plan.operations.includes('metadata')) contents = addMetadata(contents, file, config);
-        documents.set(file, contents);
+        documents.set(file, prepare(file));
       } catch (error) { plan.diagnostics.push(message('composition', file, error)); documents.set(file, load(file)); }
     }
     if (plan.operations.includes('index')) {
       const directories = new Set<string>();
       for (const file of files) {
-        if (config.audience && config.audience !== 'all' && audienceOf(documents.get(file)!, config) !== config.audience) continue;
+        if (!selected(documents.get(file)!)) continue;
         const limit = path.resolve(root, ownerRoot(file));
         let directory = path.dirname(path.resolve(root, file));
         while (inside(limit, directory)) {
@@ -372,7 +399,11 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
       }
       for (const directory of [...directories].sort((a, b) => b.length - a.length || a.localeCompare(b, 'en'))) {
         const index = posix(path.join(directory, 'index.md')).replace(/^\.\//, '');
-        const existing = documents.get(index) ?? (fs.existsSync(safePath(root, index)) ? load(index) : undefined);
+        const existing = documents.get(index) ?? (fs.existsSync(safePath(root, index)) ? (publicProjection ? prepare(index) : load(index)) : undefined);
+        if (existing !== undefined && !selected(existing)) {
+          plan.diagnostics.push(message('index', index, new Error('Existing index belongs to a different audience.')));
+          continue;
+        }
         const children = [...documents.keys()].filter(file => posix(path.dirname(file)) === directory.replace(/^\.\//, '') || (directory === '.' && path.dirname(file) === '.')).filter(file => file !== index);
         const subdirectories = [...directories].filter(candidate => candidate !== directory && posix(path.dirname(candidate)) === directory);
         const rootPath = path.resolve(root, ownerRoot(index));
@@ -380,7 +411,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
         const home = posix(path.relative(path.resolve(root, directory), rootPath));
         const lines: string[] = [];
         if (path.resolve(root, directory) !== rootPath) lines.push('## Navigation', '', `- [Home](${home ? `${home}/` : './'}index.md)`, `- [Up](${up || '.'}/index.md)`, '');
-        const allowedChildren = children.filter(file => !config.audience || config.audience === 'all' || audienceOf(documents.get(file)!, config) === config.audience).filter(file => (parseMetadata(documents.get(file)!).data.index as Record<string, unknown> | undefined)?.include !== false);
+        const allowedChildren = children.filter(file => selected(documents.get(file)!)).filter(file => (parseMetadata(documents.get(file)!).data.index as Record<string, unknown> | undefined)?.include !== false);
         const descendantAudiences = [...documents].filter(([file]) => file !== index && inside(path.resolve(root, directory), path.resolve(root, file))).map(([, content]) => audienceOf(content, config));
         const indexAudience = config.audience && config.audience !== 'all' ? config.audience : descendantAudiences.length > 0 && descendantAudiences.every(audience => audience === (config.publicAudience ?? 'public')) ? (config.publicAudience ?? 'public') : (config.defaultAudience ?? 'internal');
         if (subdirectories.length) lines.push('## Subdirectories', '', ...subdirectories.sort().map(child => `- [${path.basename(child).replace(/[-_]/g, ' ')}](./${encodeURI(path.basename(child))}/index.md)`), '');
@@ -401,7 +432,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
           }
         } catch (error) { plan.diagnostics.push(message('index', index, error)); }
       }
-      for (const file of files.filter(file => path.basename(file) !== 'index.md')) {
+      for (const file of files.filter(file => path.basename(file) !== 'index.md' && selected(documents.get(file)!))) {
         try {
           const contents = documents.get(file)!;
           const regions = managedRegions(contents, ['nav']);
@@ -423,8 +454,9 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
     }
     plan.diagnostics.push(...lintVirtual(root, documents, [...documents.keys()], config, load).diagnostics);
     const projected = new Map<string, string>();
-    const outputTargets = options.outputDir ? Object.fromEntries([...documents.keys()].map(file => [path.resolve(root, file), path.resolve(root, options.outputDir!, file)])) : undefined;
-    for (const [file, contents] of documents) {
+    const destinations = new Map([...documents].filter(([, contents]) => selected(contents)));
+    const outputTargets = options.outputDir ? Object.fromEntries([...destinations.keys()].map(file => [path.resolve(root, file), path.resolve(root, options.outputDir!, file)])) : undefined;
+    for (const [file, contents] of destinations) {
       const destination = options.outputDir ? posix(path.join(options.outputDir, file)) : file;
       const absolute = safePath(root, destination);
       if (options.outputDir && inside(path.resolve(root, options.outputDir), path.resolve(root, file))) throw new Error('Output directory overlaps composition inputs.');
@@ -436,5 +468,6 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
     if (options.outputDir) plan.diagnostics.push(...lintVirtual(root, new Map([...documents, ...projected]), [...projected.keys()], config, load).diagnostics);
     plan.changes.sort((a, b) => a.path.localeCompare(b.path, 'en'));
   } catch (error) { plan.diagnostics.push(message('filesystem', '', error)); }
+  if (publicProjection && plan.diagnostics.some(item => item.severity === 'error')) plan.changes = [];
   return plan;
 };

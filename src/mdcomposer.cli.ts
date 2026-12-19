@@ -27,7 +27,7 @@ Options:
   --out DIR                Stage generated Markdown under a relative directory.
   --output-plan FILE       Write a new JSON plan file; refuses differing files.
   --format comment|frontmatter  Metadata initialization format.
-  --audience all|public|internal  Select audience for indexes/navigation.
+  --audience all|public|internal  Select documents, indexes and navigation for output.
   --dry-run, -n            Preview the complete validated plan; write nothing.
   --json                   Emit structured JSON results and diagnostics.
   --help, -h               Show this help without operating on documents.
