@@ -15,7 +15,7 @@ npm ci
 npm run check
 node dist/mdcomposer.cli.cjs --help
 node dist/mdcomposer.cli.cjs lint --root /path/to/repository
-node dist/mdcomposer.cli.cjs compose --root /path/to/repository --input docs --dry-run
+node dist/mdcomposer.cli.cjs compose --root /path/to/repository --input docs --audience public --dry-run
 ```
 
 After publication, install `@worklogiq/mdcomposer` as a development dependency and use `npx mdcomposer`. No postinstall hooks run. Generation plans and checks do not use the network, execute application code, or operate Git.
@@ -23,6 +23,7 @@ After publication, install `@worklogiq/mdcomposer` as a development dependency a
 ## Canonical documentation
 
 - [Composition and configuration](skills/mdcomposer/references/composition.guide.md)
+- [Preparing a distributable document](skills/mdcomposer/references/composition.guide.md#prepare-a-distributable-document)
 - [Extraction provenance and verification boundaries](docs/internal/dev/mdcomposer-provenance.overview.md)
 - [Agent skill](skills/mdcomposer/SKILL.md)
 - [MIT license](LICENSE)

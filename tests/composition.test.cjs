@@ -430,3 +430,69 @@ test('downstream tools can rebundle the ESM export as CommonJS',t=>{
   require('esbuild').buildSync({stdin:{contents:'import { parseMetadata } from "./dist/index.js"; console.log(parseMetadata("# A").hasMetadata);',resolveDir:path.resolve(__dirname,'..')},bundle:true,platform:'node',format:'cjs',outfile:output,logLevel:'silent'});
   const result=cp.spawnSync(process.execPath,[output],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);assert.equal(result.stdout.trim(),'false');
 });
+
+test('public staging omits internal content and navigation without hiding forbidden links',t=>{
+  const root=make({'docs/open.md':'---\naudience: public\n---\n# Open\n','docs/tasks/secret.md':'# Hidden title\nConfidential body\n'});
+  clean(t,root);
+  const options={root,inputs:['docs'],config:{roots:['docs'],audience:'public'},outputDir:'stage'};
+  const plan=api.planCompose(options);
+  assert.deepEqual(plan.diagnostics,[]);
+  assert.deepEqual(plan.changes.map(change=>change.path).sort(),['stage/docs/index.md','stage/docs/open.md']);
+  assert.doesNotMatch(JSON.stringify(plan.changes),/Hidden title|Confidential body|secret\.md/);
+  assert.ok(!api.planCompose({...options,outputDir:undefined}).changes.some(change=>change.path.includes('secret')));
+  fs.appendFileSync(path.join(root,'docs/open.md'),'[private](tasks/secret.md)\n');
+  const refused=api.planCompose(options);
+  assert.ok(refused.diagnostics.some(d=>/internal/.test(d.message)));
+  assert.throws(()=>api.applyChanges(refused));
+  assert.equal(fs.existsSync(path.join(root,'stage')),false);
+});
+
+test('explicit public projection refuses unowned or unrefreshed generated content before exposing changes',t=>{
+  const header='---\naudience: public\n---\n# Public\n\n';
+  const block=(kind,attrs='')=>'<!-- mdcomposer:'+kind+':start'+attrs+' -->\nPrivate payload\n<!-- mdcomposer:'+kind+':end -->\n';
+  const directive='<!-- @include(./source.md) -->\n';
+  const root=make({'docs/source.md':header+'Current body\n','docs/secret.md':'# Internal\n'});
+  clean(t,root);
+  const options={root,inputs:['docs'],config:{roots:['docs'],audience:'public'},outputDir:'stage'};
+  for (const [body,operations] of [
+    [block('include')], [directive+block('embed')], [directive+'Text\n'+block('include')],
+    [directive+block('include',' source="docs/other.md"')],
+    [directive+block('include'),['index']], [block('nav'),['metadata']],
+    [block('index')], ['<!-- @include(./secret.md) -->\n'+block('include')],
+    ['<!-- @embed(./source.md) -->\n'+block('embed'),['include']],
+  ]) {
+    fs.writeFileSync(path.join(root,'docs/page.md'),header+body);
+    const before=snapshot(root);
+    const plan=api.planCompose({...options,operations});
+    assert.ok(plan.diagnostics.some(item=>item.severity==='error'),body);
+    assert.deepEqual(plan.changes,[],body);
+    assert.throws(()=>api.applyChanges(plan));
+    assert.deepEqual(snapshot(root),before);
+  }
+  fs.writeFileSync(path.join(root,'docs/page.md'),header+directive+block('include',' source="docs/source.md"'));
+  const valid=api.planCompose(options);assertGood(valid);
+  assert.match(valid.changes.find(change=>change.path==='stage/docs/page.md').content,/Current body/);
+  assert.doesNotMatch(JSON.stringify(valid.changes),/Private payload/);
+  const partial=api.planCompose({...options,config:{...options.config,audience:'all'},operations:['metadata']});
+  assertGood(partial);
+  assert.match(JSON.stringify(partial.changes),/Private payload/);
+});
+
+test('explicit in-place selection leaves excluded import destinations untouched',t=>{
+  const root=make({'docs/page.md':'---\naudience: public\n---\n# Public\n',
+    'docs/private.md':'# Private\n\n<!-- @include(./source.md) -->\n','docs/source.md':'# Source\n'});
+  clean(t,root);
+  const before=snapshot(root);
+  const plan=api.planCompose({root,inputs:['docs'],config:{audience:'public'},operations:['include']});
+  assertGood(plan);assert.deepEqual(plan.changes,[]);api.applyChanges(plan);
+  assert.deepEqual(snapshot(root),before);
+});
+
+test('public index discovered outside explicit inputs cannot retain an orphaned import',t=>{
+  const header='---\naudience: public\n---\n# Public\n\n';
+  const root=make({'docs/page.md':header,'docs/index.md':header+'<!-- mdcomposer:embed:start -->\nPrivate payload\n<!-- mdcomposer:embed:end -->\n<!-- mdcomposer:index:start -->\n<!-- mdcomposer:index:end -->\n'});
+  clean(t,root);
+  const plan=api.planCompose({root,inputs:['docs/page.md'],config:{roots:['docs'],audience:'public'},outputDir:'stage'});
+  assert.ok(plan.diagnostics.some(item=>item.severity==='error'));
+  assert.deepEqual(plan.changes,[]);
+});

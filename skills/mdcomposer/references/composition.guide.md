@@ -82,6 +82,15 @@ Public documents cannot link to or import internal Markdown. When cross-root pub
 
 Link validation parses Markdown rather than scanning fenced examples. It checks inline/reference links, images, local files, heading fragments, encoded filenames and duplicate heading IDs. Existing directory links are valid without requiring an index; when a directory has an actual or planned `index.md` or an actual `README.md`, that document supplies its heading/audience checks. A directory fragment with neither document is diagnosed. Empty YAML frontmatter is a valid empty mapping. Legacy visible Status scalar values retain their Markdown text meaning, including inline-backtick values; canonical YAML metadata remains strictly parsed. Remote links are intentionally not fetched. Raw HTML links and renderer-specific custom anchors are outside this version's Markdown-link contract.
 
+## Prepare a distributable document
+
+A package README may combine installation instructions and a shared reference. Keep each passage in one source. Configure the actual authoring roots, include only approved sections and inspect managed regions after composition. Recheck relative links from the destination directory whenever a source moves.
+
+1. Run `mdcomposer lint --root . --input docs` and inspect metadata and fragment errors. Substitute your configured paths.
+2. Preview `mdcomposer compose --root . --input docs --audience public --dry-run`. Use `mdcomposer plan --root . --input docs --audience public --output-plan plan.json` to save a plan outside the inputs. Review paths, generated indexes and substitutions before `mdcomposer apply --plan plan.json`. If a source hash changes, prepare a fresh plan.
+3. Lint the result from its intended root. Check an installed copy independently. Relative links to another package may work in a checkout and fail in an archive. Supply portable usage and failure guidance in the package itself.
+4. Test a public destination with an internal nested import and a private link. Confirm refusal and unchanged destination bytes. Check the final file list and rendered text. The host must independently authorize images, attachments, raw HTML, search records and auxiliary files. A successful Markdown check cannot grant permission to publish them.
+
 ## Safety and recovery
 
 Source and destination containment and symlink/junction checks happen before application. All source and destination hashes are preflighted before the first file write. Existing manual indexes are preserved; generated index blocks retain surrounding authored prose.
@@ -91,3 +100,9 @@ Expected validation/refusal failures write nothing. An OS error during writes ca
 ## Standalone skill distribution
 
 Export from the source checkout or installed npm package. The export carries the skill, this guide, bundled CLI, licenses and asset hashes. Run its helper with `node scripts/mdcomposer.cli.cjs`; no source checkout or npm download is needed after relocation. The exported skill cannot export itself again because canonical packaging metadata belongs to the source package.
+
+## Audience-specific staging
+
+Use explicit inputs and `--audience public` for a public navigation projection. Keep other audiences available to the validator so references into restricted documents still fail. Do not inject navigation into an excluded page. When staging to an output directory, project only matching Markdown and fail on an incompatible manually maintained index. Previously staged files are outside the current plan. Use a fresh staging directory and publish only its reviewed output. The composer does not package images, filter arbitrary prose or inspect downstream search indexes.
+
+An explicit audience limits both in-place changes and staged files. For an explicit public projection, every managed import on a destination must follow a matching standalone directive separated only by whitespace. Its recorded source, when present, must agree with that directive. The plan must refresh every managed region, including navigation on pages and index blocks in index.md. Use full composition when a targeted command would retain stale output. Restore a missing directive from trusted history or review and remove the obsolete block before retrying. An error in this mode leaves no changes in the plan. Keep plans private because source hashes, paths and diagnostics can still identify other inputs. All-audience authoring retains the ordinary partial refresh behavior.
