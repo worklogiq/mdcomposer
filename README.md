@@ -55,3 +55,7 @@ The export contains the skill, references, bundled CLI, provenance manifest and 
 ## Contributing
 
 Use a branch and preserve behavior with independently meaningful fixtures. Update command help and owning documentation with interface changes. Run `npm run check` and inspect `npm pack --dry-run`. Do not edit generated distributions as source. Report the scope of actual checks rather than claiming semantic or agent compliance from file/link validation.
+
+## Source checkout
+
+Use [the documentation map](docs/README.md) for the composition contract and maintenance decisions. Follow `src/README.md` to extend the parser or planner, `scripts/README.md` to diagnose builds and `tests/README.md` to qualify the shipped entry points. These contributor paths describe the source checkout. Installed consumers use the library or CLI above.
