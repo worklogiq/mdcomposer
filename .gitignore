@@ -4,3 +4,6 @@ dist/
 coverage/
 .mdcomposer-plans/
 .generated/
+
+# Disposable local verification runs
+/.verification/
