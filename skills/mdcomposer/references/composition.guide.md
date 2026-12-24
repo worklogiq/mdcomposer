@@ -68,6 +68,34 @@ The library-only `targetMap` option maps root-relative Markdown source identitie
 
 `outputDir` stages generated Markdown under another contained directory and leaves authoring files untouched. References among staged Markdown files point to their staged counterparts. References to assets outside that selected set remain valid relative references to the originals; a publisher is responsible for packaging those assets too.
 
+## Named excerpts
+
+To share a passage independently of its heading, put this in `install.md` in an empty directory.
+
+```md
+# Installation
+
+<!-- @excerpt(prerequisites) -->
+Install Node.js and Git.
+<!-- @endexcerpt -->
+
+Continue with setup.
+```
+
+Put this in `README.md` next to it.
+
+```md
+# Quick start
+
+<!-- @embed(./install.md#excerpt:prerequisites) -->
+```
+
+Run `mdcomposer embed --root . --input README.md --dry-run --json`, then omit `--dry-run --json` to apply. The generated region contains only “Install Node.js and Git.” Run it again to check that no file changes. The library equivalent is `planCompose({root: '.', inputs: ['README.md'], operations: ['embed']})` followed by `applyChanges(plan)`. Use `compose` to expand both nested includes and embeds.
+
+Use standalone top-level comments with up to three spaces of indentation. Names start with an ASCII letter and may continue with ASCII letters, digits, dots, underscores or hyphens. Names are case sensitive and unique per file. Missing, malformed, unmatched, nested and overlapping declarations fail composition. A missing name fails at the import. Code examples and inline prose do not declare excerpts. A heading named Prerequisites remains available through `#prerequisites`.
+
+Boundary comments remain in the authored source and are omitted from imports. Outer blank lines are removed. Body indentation is retained. Heading and named selections carry referenced definitions even when declared outside the selection. The same file-level cycle checks, audience checks, link relocation and source hashing apply. Declaring an excerpt grants no publishing rights.
+
 ## Read-only managed import inspection
 
 `inspectImportRegions(contents)` accepts Markdown text and returns `{regions,diagnostics}` without loading files, composing content, accessing a repository or using the network. Each region is `{kind,start,end,sha256,directive?}`, where `kind` is `include` or `embed`, and `start`/`end` are original JavaScript UTF-16 string offsets suitable for `contents.slice(start,end)`. Offsets account for a leading BOM and preserve CRLF/LF differences. The lowercase SHA-256 identity hashes the exact UTF-8 bytes of that slice, including start/end markers, payload, attributes and internal line endings. Authored text outside the span does not change its identity; payload or marker edits do.
