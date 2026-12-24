@@ -33,8 +33,17 @@ test('skill export refuses every change if one destination conflicts',t=>{
 test('packed package installs offline and exposes both library formats and CLI',t=>{
   const directory=temporary(t);const npm=process.env.npm_execpath;
   assert.ok(npm,'Run distribution tests through npm test so npm_execpath is available.');
-  const packed=run([npm,'pack','--ignore-scripts','--json','--pack-destination',directory],{cwd:root});assert.equal(packed.status,0,packed.stderr);
-  const metadata=JSON.parse(packed.stdout)[0];assert.ok(metadata.files.some(item=>item.path==='dist/index.cjs'));assert.ok(metadata.files.some(item=>item.path==='skills/mdcomposer/SKILL.md'));
+  const receipt=process.env.MDCOMPOSER_PACK_RECEIPT;
+  const packed=receipt ? {status:0,stdout:fs.readFileSync(receipt,'utf8')} :
+    run([npm,'pack','--ignore-scripts','--json','--pack-destination',directory],{cwd:root});
+  assert.equal(packed.status,0,packed.stderr);
+  const [metadata]=JSON.parse(packed.stdout);
+  assert.equal(metadata.name,'@worklogiq/mdcomposer');
+  assert.equal(metadata.version,require('../package.json').version);
+  assert.equal(path.basename(metadata.filename),metadata.filename);
+  const archive=path.resolve(receipt ? path.dirname(receipt) : directory,metadata.filename);
+  assert.equal('sha512-'+require('node:crypto').createHash('sha512').update(fs.readFileSync(archive)).digest('base64'),metadata.integrity);
+  assert.ok(metadata.files.some(item=>item.path==='dist/index.cjs'));assert.ok(metadata.files.some(item=>item.path==='skills/mdcomposer/SKILL.md'));
   const paths = new Set(metadata.files.map(file => file.path));
   for (const entry of ['README.md', 'docs/README.md', 'skills/mdcomposer/references/composition.guide.md'])
     assert.ok(paths.has(entry), 'Missing consumer entry: ' + entry);
@@ -42,7 +51,10 @@ test('packed package installs offline and exposes both library formats and CLI',
     assert.ok(!paths.has(local), 'Checkout-only guide in package: ' + local);
   assert.equal(metadata.files.some(item=>item.path.startsWith('node_modules/')),false);
   const consumer=path.join(directory,'consumer');fs.mkdirSync(consumer);fs.writeFileSync(path.join(consumer,'package.json'),'{}\n');
-  const installed=run([npm,'install','--ignore-scripts','--offline','--no-audit','--no-fund',path.join(directory,metadata.filename)],{cwd:consumer});assert.equal(installed.status,0,installed.stderr);
+  const installed=run([npm,'install','--ignore-scripts','--offline','--no-audit','--no-fund',archive],{cwd:consumer});assert.equal(installed.status,0,installed.stderr);
+  const shim=run([npm,'exec','--offline','--yes=false','--','mdcomposer','--help'],{cwd:consumer});
+  assert.equal(shim.status,0,shim.stderr);
+  assert.match(shim.stdout,/verify-bundle/);
   for (const file of paths) assert.doesNotMatch(file, /\/\.mdcomposer\/|^(docs\/internal|\.github|\.stavel-config)|\.map$|\.npmrc/);
   const approved=new Set(['dist/THIRD-PARTY-NOTICES.txt']);
   for (const entry of ['index.js','index.cjs','mdcomposer.cli.cjs']) {
@@ -78,4 +90,55 @@ const output=fs.readFileSync('local.md','utf8');assert.match(output,/\\[Target\\
 const inspected=api.inspectImportRegions(output);assert.deepEqual(inspected.diagnostics,[]);assert.equal(inspected.regions.length,1);const region=inspected.regions[0];assert.equal(region.sha256,api.sha256(output.slice(region.start,region.end)));assert.equal(region.directive.target,'./source.md');
 `);
   const qualified=run([qualification],{cwd:consumer});assert.equal(qualified.status,0,qualified.stderr);
+  // Exercise installed command paths with no reference to the source checkout.
+  const bin=path.join(installedRoot,'dist/mdcomposer.cli.cjs');
+  fs.writeFileSync(path.join(consumer,'bad.md'),'<!-- @include(./missing.md) -->');
+  const invalid=run([bin,'plan','--root',consumer,'--input','bad.md','--output-plan','bad.json']);
+  assert.equal(invalid.status,1);
+  assert.ok(!fs.existsSync(path.join(consumer,'bad.json')));
+  const invoke=(...args)=>{
+    const result=run([bin,...args,'--json'],{cwd:consumer});
+    assert.equal(result.status,0,result.stderr+result.stdout);
+    return JSON.parse(result.stdout);
+  };
+  const exported=path.join(consumer,'portable-skill');
+  invoke('export-skill','--output',exported);
+  for (const guide of ['index.md','composition.guide.md','sources.guide.md','bundles.guide.md','destinations.guide.md']) {
+    assert.equal(fs.readFileSync(path.join(exported,'references',guide),'utf8'),fs.readFileSync(path.join(installedRoot,'docs/public',guide),'utf8'));
+  }
+  invoke('lint','--root',exported);
+  const project=path.join(consumer,'manual');
+  const docs=path.join(project,'docs/public');
+  fs.mkdirSync(docs,{recursive:true});
+  const put=(file,data)=>fs.writeFileSync(path.join(project,file),data);
+  const header='---\naudience: public\n---\n';
+  put('docs/public/start.md',header+'# Start\n\n<!-- @embed(./install.md#excerpt:steps) -->\n');
+  put('docs/public/install.md',header+'# Install\n\n<!-- @excerpt(steps) -->\n## Setup\n\n[Read](./start.md#setup)\n<!-- @endexcerpt -->\n');
+  put('config.json',JSON.stringify({product:'fixture',version:'1',revision:'verified',toc:true,documents:['start.md','install.md']}));
+  const compose=['compose','--root',project,'--input','docs/public','--config','author.json'];
+  put('author.json',JSON.stringify({roots:['docs/public'],toc:true}));
+  assert.ok(invoke(...compose,'--dry-run').changes.length);
+  invoke(...compose);
+  assert.deepEqual(invoke(...compose).changed,[]);
+  invoke('lint','--root',project,'--input','docs/public');
+  const release=JSON.parse(fs.readFileSync(path.join(project,'config.json'),'utf8'));
+  release.documents.unshift('index.md');
+  put('config.json',JSON.stringify(release));
+  invoke('bundle','--root',project,'--config','config.json','--out','v1');
+  const start=fs.readFileSync(path.join(docs,'start.md'),'utf8');
+  assert.ok(start.includes('source="docs/public/install.md"'));
+  put('docs/public/start.md',start.replace('source="docs/public/', 'source="other/'));
+  const rejected=run([bin,'bundle','--root',project,'--config','config.json','--out','other'],{cwd:consumer});
+  assert.equal(rejected.status,1);
+  assert.match(rejected.stderr,/does not match/);
+  assert.ok(!fs.existsSync(path.join(project,'other')));
+  fs.renameSync(docs,path.join(consumer,'unavailable'));
+  const verified=invoke('verify-bundle','--root',path.join(project,'v1'));
+  assert.ok(verified.manifest.documents.find(doc=>doc.path==='start.md').toc);
+  put('site.json',JSON.stringify({kind:'static',base:'/v1/'}));
+  invoke('transform','--root',project,'--input','v1','--config','site.json','--out','site');
+  const page=fs.readFileSync(path.join(project,'site/start.md'),'utf8');
+  assert.match(page,/## Setup/);
+  assert.match(page,/\[Setup\]\(\/v1\/start\/#setup\)/);
+  assert.doesNotMatch(page,/@embed|@excerpt/);
 });

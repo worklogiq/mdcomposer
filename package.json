@@ -1,7 +1,7 @@
 {
   "name": "@worklogiq/mdcomposer",
   "version": "0.1.1-platform.1",
-  "description": "Portable Markdown composition, navigation, metadata and local reference validation.",
+  "description": "Compose Markdown, validate references, pin shared passages and distribute portable public documentation.",
   "type": "module",
   "license": "MIT",
   "author": "Steven Sheaves",
@@ -41,6 +41,8 @@
     "skills/mdcomposer/SKILL.md",
     "skills/mdcomposer/references/composition.guide.md",
     "docs/README.md",
+    "docs/public/index.md",
+    "docs/public/composition.guide.md",
     "docs/public/sources.guide.md",
     "docs/public/bundles.guide.md",
     "docs/public/destinations.guide.md",

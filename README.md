@@ -4,7 +4,7 @@ Portable Markdown composition and validation, extracted from MenuLogiq and maint
 
 ## What is this?
 
-`@worklogiq/mdcomposer` provides a TypeScript library and CLI for directory indexes, Home/Up navigation, metadata, local links and heading fragments, and whole-document or section imports. Repository policy comes from consumer configuration; it does not assume a programming language, application stack, or MenuLogiq directory layout.
+`@worklogiq/mdcomposer` provides a TypeScript library and CLI for directory indexes, Home/Up navigation, metadata, local links and heading fragments, and whole documents, sections, named excerpts and page tables of contents. Explicit acquisition pins repository imports. Bundle verified public Markdown and assets for offline use, then transform links for a destination. Repository policy comes from consumer configuration; it does not assume a programming language, application stack, or MenuLogiq directory layout.
 
 ## How to run locally
 
@@ -34,8 +34,10 @@ Select an existing Markdown file for the last command. If the executable is miss
 
 ## Canonical documentation
 
-- [Composition and configuration](skills/mdcomposer/references/composition.guide.md)
-- [Preparing a distributable document](skills/mdcomposer/references/composition.guide.md#prepare-a-distributable-document)
+Start with the [public documentation](docs/public/index.md) for a walkthrough and publication options.
+
+- [Composition and configuration](docs/public/composition.guide.md)
+- [Preparing a distributable document](docs/public/composition.guide.md#prepare-a-distributable-document)
 - [Extraction provenance and verification boundaries](https://github.com/worklogiq/mdcomposer/blob/main/docs/internal/dev/mdcomposer-provenance.overview.md)
 - [Agent skill](skills/mdcomposer/SKILL.md)
 - [MIT license](LICENSE)
@@ -50,7 +52,7 @@ const plan = planCompose({ root: '/path/to/repository', config: { roots: ['docs'
 if (!plan.diagnostics.some(item => item.severity === 'error')) applyChanges(plan);
 ```
 
-CommonJS `require('@worklogiq/mdcomposer')` exposes the same API. Both builds bundle parser dependencies. Type declarations describe the configuration, diagnostics, and serializable plan. `parseMetadata`, `validateMetadata`, `extractMarkdownLinks`, `rebaseMarkdownLinks`, `headings`, `headingSlugs`, `splitLink`, `decodePath`, and `externalLink` are also exported.
+CommonJS `require('@worklogiq/mdcomposer')` exposes the same API. Both builds bundle parser dependencies. TypeScript consumers should use NodeNext module resolution and install compatible Node types (`@types/node`). Type declarations describe the configuration, diagnostics, and serializable plan. `parseMetadata`, `validateMetadata`, `extractMarkdownLinks`, `rebaseMarkdownLinks`, `headings`, `headingSlugs`, `splitLink`, `decodePath`, and `externalLink` are also exported.
 
 `applyChanges` preflights every destination and source hash before writing. A validation failure leaves all files unchanged. An operating-system failure during writes may leave a partially applied plan; this library does not promise transactional rollback. Stavel adds its own migration journal where needed.
 

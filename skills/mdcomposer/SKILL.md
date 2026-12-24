@@ -1,6 +1,6 @@
 ---
 name: mdcomposer
-description: Compose and validate repository Markdown with generated navigation, metadata, whole-document includes, heading-section embeds, and local-reference checks. Use for mdcomposer workflows or repositories configured to use it.
+description: Compose and validate repository Markdown with generated navigation, metadata, whole-document includes, section and named embeds, automatic tables of contents, pinned sources, public bundles and destination links. Use for mdcomposer workflows or repositories configured to use it.
 ---
 
 # mdcomposer
