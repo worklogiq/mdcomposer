@@ -6,7 +6,29 @@ export interface Diagnostic {
   line?: number;
   column?: number;
 }
+export interface RepositorySource {
+  repository: string;
+  ref: string;
+  paths: string[];
+  provider?: string;
+  /** Allow reviewed content from this source in public documents. */
+  publish?: boolean;
+  /** Repository-relative link or image targets mapped to reviewed local files. */
+  links?: Record<string, string>;
+}
+export interface SourceAdapter {
+  resolve(repository: string, ref: string): Promise<string>;
+  read(repository: string, commit: string, file: string): Promise<Uint8Array>;
+}
+export interface AcquisitionOptions {
+  root: string;
+  sources: Record<string, RepositorySource>;
+  refresh?: boolean;
+  adapters?: Record<string, SourceAdapter>;
+  githubAuth?: { repository: string; token: string };
+}
 export interface ComposerConfig {
+  sources?: Record<string, RepositorySource>;
   roots?: string[];
   ignore?: string[];
   audience?: 'all' | 'public' | 'internal';

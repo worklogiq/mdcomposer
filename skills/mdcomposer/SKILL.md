@@ -13,4 +13,4 @@ Run read-only checks or preview the full operation using `--root PATH` and `--dr
 
 Includes and embeds may expose source content. Check the configured audience rules and final composed references. Missing metadata defaults to internal. A path under a public directory does not itself authorize publication.
 
-The CLI does not install packages, operate Git, contact services or execute target application code. Exporting this skill does not install or activate it. Report actual checks and unresolved diagnostics; Markdown checks do not establish application correctness or that an agent followed instructions.
+Only explicit `acquire` can contact GitHub, including during its preview. Review the authorized source set before acquisition and keep private material out of public output. The CLI does not install packages, operate Git or execute target application code. Exporting this skill does not install or activate it. Report actual checks and unresolved diagnostics. Markdown checks do not establish application correctness or that an agent followed instructions.
