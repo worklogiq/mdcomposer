@@ -8,7 +8,7 @@ Portable Markdown composition and validation, extracted from MenuLogiq and maint
 
 ## How to run locally
 
-Use Node 24 LTS for development. The package declares Node >=20.19. The CI matrix covers Node 20.19, 22, 24 and 26; Node 20 compatibility preserves existing consumers and is not a recommendation for new deployments.
+Use Node 24 LTS for development. The package declares Node >=20.19. CI selects Node majors 20, 22, 24 and 26 on Linux and Windows. Node 20 remains a compatibility target for existing consumers.
 
 ```sh
 npm ci
