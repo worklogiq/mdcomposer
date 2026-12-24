@@ -16,9 +16,9 @@ Commands:
   verify-bundle            Verify a standalone bundle at --root DIR offline.
   acquire                  Fetch configured Markdown sources and lock revisions.
   compose                  Expand imports, generate indexes/navigation, validate.
-  index                    Generate directory indexes and Home/Up navigation.
+  index                    Generate directory indexes, navigation and configured page TOCs.
   include                  Expand whole-document @include directives.
-  embed                    Expand @embed directives, optionally selecting #heading.
+  embed                    Expand @embed directives, selecting #heading or #excerpt:name.
   lint [links|metadata|all] Read-only link, heading, audience and metadata checks.
   metadata init            Add missing metadata blocks with draft defaults.
   plan                     Print a JSON composition plan without writing.
@@ -31,12 +31,12 @@ Options:
   --private OWNER/REPO     Use MDCOMPOSER_GITHUB_TOKEN for that repo on acquire.
   --root PATH              Explicit consumer repository root (required for docs).
   --input PATH             Relative file/directory/glob; repeat to select inputs.
-  --config FILE            JSON ComposerConfig, relative to root unless absolute.
+  --config FILE            Command-specific JSON settings. Prefer a file under --root.
   --out DIR                Stage generated Markdown under a relative directory.
   --output-plan FILE       Write a new JSON plan file; refuses differing files.
   --format comment|frontmatter  Metadata initialization format.
   --audience all|public|internal  Select documents, indexes and navigation for output.
-  --dry-run, -n            Preview the complete validated plan; write nothing.
+  --dry-run, -n            Preview without writes. With apply, display the saved plan.
   --json                   Emit structured JSON results and diagnostics.
   --help, -h               Show this help without operating on documents.
 
@@ -75,22 +75,20 @@ const exportSkill = (output: string, dryRun: boolean): ComposePlan => {
   while (!fs.existsSync(existingParent)) existingParent = path.dirname(existingParent);
   const root = safeRoot(existingParent);
   const planned: Record<string, string> = {};
-  const visit = (directory: string): void => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      const absolute = path.join(directory, entry.name);
-      if (entry.isSymbolicLink()) throw new Error('Skill sources must not contain symlinks.');
-      if (entry.isDirectory()) visit(absolute);
-      else if (entry.isFile()) planned[path.relative(source, absolute)] = fs.readFileSync(absolute, 'utf8');
+  const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
+  planned['SKILL.md'] = fs.readFileSync(safePath(packageRoot, 'skills/mdcomposer/SKILL.md'), 'utf8');
+  for (const file of metadata.files as string[]) {
+    if (/^docs\/public\/[a-z.-]+\.md$/.test(file)) {
+      planned['references/' + path.basename(file)] = fs.readFileSync(safePath(packageRoot, file), 'utf8');
     }
-  };
-  visit(source);
+  }
   planned['scripts/mdcomposer.cli.cjs'] = fs.readFileSync(path.join(packageRoot, 'dist/mdcomposer.cli.cjs'), 'utf8');
   const notices = path.join(packageRoot, 'dist/mdcomposer.cli.cjs.LEGAL.txt');
   if (fs.existsSync(notices)) planned['scripts/mdcomposer.cli.cjs.LEGAL.txt'] = fs.readFileSync(notices, 'utf8');
   const thirdParty = path.join(packageRoot, 'dist/THIRD-PARTY-NOTICES.txt');
   if (fs.existsSync(thirdParty)) planned['scripts/THIRD-PARTY-NOTICES.txt'] = fs.readFileSync(thirdParty, 'utf8');
   planned.LICENSE = fs.readFileSync(path.join(packageRoot, 'LICENSE'), 'utf8');
-  planned['assets/manifest.json'] = JSON.stringify({ package: '@worklogiq/mdcomposer', version: JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version, files: Object.fromEntries(Object.entries(planned).map(([file, content]) => [file.replace(/\\/g, '/'), sha256(content)])) }, null, 2) + '\n';
+  planned['assets/manifest.json'] = JSON.stringify({ package: '@worklogiq/mdcomposer', version: metadata.version, files: Object.fromEntries(Object.entries(planned).map(([file, content]) => [file.replace(/\\/g, '/'), sha256(content)])) }, null, 2) + '\n';
   const plan: ComposePlan = { format: 1, root, sources: {}, changes: [], diagnostics: [], operations: [] };
   for (const [relative, content] of Object.entries(planned)) {
     const file = path.relative(root, path.join(destination, relative)).replace(/\\/g, '/');
@@ -190,7 +188,7 @@ const main = async (): Promise<void> => {
     if (command !== 'metadata' && positional.length) throw new ArgumentError(`Unexpected argument: ${positional[0]}`);
     const operations: Operation[] = command === 'metadata' ? ['metadata'] : ['compose', 'plan'].includes(command) ? ['include', 'embed', 'index'] : [command as Operation];
     const plan = planCompose({ root, inputs: inputs.length ? inputs : undefined, config, operations, outputDir: values.out });
-    if (values['output-plan'] && !dryRun) {
+    if (values['output-plan'] && !dryRun && !plan.diagnostics.some(item => item.severity === 'error')) {
       const target = safePath(root, values['output-plan']);
       const content = JSON.stringify(plan, null, 2) + '\n';
       applyChanges({ format: 1, root, sources: {}, changes: fs.existsSync(target) && fs.readFileSync(target, 'utf8') === content ? [] : [{ path: values['output-plan'], beforeHash: null, content }], diagnostics: [], operations: [] });

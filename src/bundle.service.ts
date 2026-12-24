@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { createManifest } from './bundle-reader.service.js';
-import { inspectImportRegions, planCompose } from './composer.service.js';
+import { inspectImportRegions, planWithinRoot } from './composer.service.js';
 import { checkInventory, portablePath, writeDistribution } from './distribution.util.js';
 import { inside, safePath, safeRoot, sha256 } from './filesystem.util.js';
 import { frontmatterLength, parseMarkdown, parseMetadata } from './markdown.parser.js';
@@ -67,7 +67,7 @@ export const bundleDocuments = ({root, config, outputDir, dryRun}: BundleOptions
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error('Missing public document: ' + name);
   }
   const composition: ComposerConfig = { audience: 'public', toc: config.toc, sources: config.sources };
-  const plan = planCompose({ root: source, inputs: config.documents, config: composition });
+  const plan = planWithinRoot({ root: source, inputs: config.documents, config: composition }, config.source ?? 'docs/public');
   if (plan.diagnostics.some(item => item.severity === 'error')) {
     throw new Error(plan.diagnostics.map(d => [d.path, d.line, d.column].filter(Boolean).join(':') + ' ' + d.message).join('\n'));
   }

@@ -278,7 +278,11 @@ const compositionTargets = (root: string, selected: Record<string, string> | und
   return targets;
 };
 
-export const planCompose = (options: ComposeOptions): ComposePlan => {
+export const planCompose = (options: ComposeOptions): ComposePlan => planWithinRoot(options);
+
+// Bundling narrows the filesystem root. Existing regions may have been composed
+// from the project root, so compare the exact project spelling as well.
+export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: string): ComposePlan => {
   const plan: ComposePlan = { format: 1, root: path.resolve(options.root), sources: {}, changes: [], diagnostics: [], operations: options.operations ?? ['include', 'embed', 'index'] };
   const config = options.config ?? {};
   const publicProjection = config.audience !== 'all' && config.audience === (config.publicAudience ?? 'public');
@@ -413,7 +417,9 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
           if (!region.directive) throw new Error(`Public ${region.kind} region requires an adjacent matching directive.`);
           const marker = original.slice(region.start, original.indexOf('-->', region.start));
           const source = /\s+source="([^"]*)"/.exec(marker);
-          if (source && source[1] !== encodeURI(remote.provenance(resolveImport(file, region.directive.target).file))) {
+          const target = resolveImport(file, region.directive.target).file;
+          const projectPath = publicationPrefix && !remote.owner(target) ? encodeURI(publicationPrefix + '/' + target) : undefined;
+          if (source && source[1] !== encodeURI(remote.provenance(target)) && source[1] !== projectPath) {
             throw new Error(`Public ${region.kind} source does not match its directive.`);
           }
         }

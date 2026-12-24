@@ -16,7 +16,7 @@ Prepare a reproducible npm release candidate for mdcomposer and verify that the 
 
 ## Canonical requirements and design
 
-The [composition contract](../../../skills/mdcomposer/references/composition.guide.md) owns API behavior and the [delivery plan](platform-composition.execution-plan.md) records the integrated composition and packed offline evidence. The latest source branch merged into `develop` at `f5ec7ab271564c6daae985d81180388f40bd18d1`; the local [manifest](../../../package.json) still declares the candidate `0.1.1-platform.1`. Its single declaration target serves two runtime entrypoints, so the runtime pack tests alone do not settle consumption through each TypeScript module mode. The [provenance record](mdcomposer-provenance.overview.md) and [license](../../../LICENSE) govern claims about ownership and bundled material.
+The [composition contract](../../../docs/public/composition.guide.md) owns API behavior and the [delivery plan](platform-composition.execution-plan.md) records the integrated composition and packed offline evidence. The [manifest](../../../package.json) retains the maintainer's candidate version. ESM and CommonJS have separate declaration graphs. Verify the exact archive in both modes. The [provenance record](mdcomposer-provenance.overview.md) and [license](../../../LICENSE) govern claims about ownership and bundled material.
 
 ## Acceptance
 
@@ -31,11 +31,18 @@ The [composition contract](../../../skills/mdcomposer/references/composition.gui
 
 Release qualification uses the merged mdcomposer composition contract and existing offline pack fixtures. Stavel's installed-runtime and configuration model qualification is an independent upstream dependency for the tooling check. Stavel owns its vendored dependency pins and any retirement outside this repository. Feature source, package manifests, and grants of publication authority remain with their maintainers.
 
-The Stavel 0.4.0 workspace CLI currently passes `lint`, `status`, and `work list`. Full `check` refuses the framework-only path `docs/process/development-constitution.policy.md` with “document kind needs an explicit mapping” in both the working checkout and an isolated work-only configuration. The upstream Stavel cutover owns the applicability fix. Once a qualified runtime contains it, rerun all four commands using mdcomposer's selected configuration and confirm that the structural check accepts the lightweight profile without an unused framework taxonomy.
+Run Stavel inspect, lint, status, work list and check against this repository's selected configuration. Verify the lightweight profile without introducing a framework taxonomy. Preserve the vendored input in downstream installations until registry adoption and rollback are qualified.
+
+## Local release preparation
+
+1. Start with a clean checkout of the reviewed main revision and a supported Node runtime. Run `npm ci`, `npm run check`, maintained Markdown lint and the Stavel checks. Inspect automatic CI for the same revision.
+2. Use `npm pack --json --pack-destination DIR` with a fresh directory outside the checkout. Record the version, Git revision, file inventory, SHA-512 integrity and SHA-256 archive digest. Compare the packaged dist entries with current runtime and declaration sources. Reject stale outputs, internal documents, secrets, caches and unapproved files.
+3. Save the JSON array from npm pack as UTF-8 without BOM next to the archive. Set `MDCOMPOSER_PACK_RECEIPT` to its absolute path for `npm run check`. The [installed consumer checks](../../../tests/distribution.test.cjs) verify the archive digest and install that file offline. Unset the variable afterward. Check both strict TypeScript modes with matching Node types. Verify the CLI shim and relocated skill. Review the [public guides](../../public/index.md) and build the same bundle twice with an explicit document list, version and revision. Keep the immutable bundle separate from the npm archive.
+4. The historical candidate version is also a vendored consumer pin. Select a distinct unused public version and intended dist-tag before publication. Update the manifest and lockfile together in a reviewed PR, record release notes, rerun qualification at that revision and verify npm scope permissions and registry authentication. Do not replace a previously reviewed archive under its old identity.
 
 ## Non-goals, status and next action
 
-Planned. Start from the clean integrated base, select the candidate inputs with the maintainer, and run a local pack inventory and declaration preflight. This story covers release preparation and related evidence. Registry publication and any Stavel package release require separate authorization.
+Local qualification is repeatable. Final version selection, permission verification, publication and registry checks remain open. This story covers release preparation and related evidence. Registry publication and any Stavel package release require separate authorization.
 
 [Owning Stavel TASK](tasks/task-qualify-mdcomposer-for-a-public-npm-release-2096e9ac6bfa.recon.md).
 

@@ -1,6 +1,6 @@
 # mdcomposer contributor instructions
 
-Read the [composition contract](skills/mdcomposer/references/composition.guide.md) and [provenance](docs/internal/dev/mdcomposer-provenance.overview.md) relevant to the task.
+Read the [composition contract](docs/public/composition.guide.md) and [provenance](docs/internal/dev/mdcomposer-provenance.overview.md) relevant to the task.
 
 Preserve manual prose and metadata, explicit consumer roots, local-only execution, preview behavior, source-hash checks and whole-plan conflict preflight. Parser correctness must cover actual Markdown AST behavior, including reference links and heading fragments. Keep policy vocabularies and application paths in consumer configuration.
 
