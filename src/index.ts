@@ -1,3 +1,5 @@
+export type * from './bundle.types.js';
+export { bundleDocuments, readBundle } from './bundle.service.js';
 export type * from './composer.types.js';
 export { planAcquisition } from './sources.service.js';
 export { lintDocuments, planCompose, inspectImportRegions } from './composer.service.js';
