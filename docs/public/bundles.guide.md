@@ -33,6 +33,7 @@ Save `release.json` at the project root. Supply the real product, version and so
   "version": "1.0.0",
   "revision": "example-source-1",
   "documents": ["start.md"],
+  "toc": true,
   "contexts": {"setup": "start.md#install"}
 }
 ```
@@ -49,6 +50,7 @@ Open `releases/1.0.0/index.md` in a Markdown reader. This example generates the 
 
 - The publication boundary defaults to `docs/public`. Set `source` to another dedicated public directory relative to the explicit project root. Use a project-relative configuration file and a disjoint output directory.
 - List every approved source page by exact path relative to that boundary. Each needs public audience metadata. List local imported pages as well, since readers can open those pages independently. Links outside the boundary, unselected local pages, missing fragments and undeclared local files fail the build.
+- Enable `toc` for automatic page outlines or supply heading limits such as `{"minDepth": 2, "maxDepth": 4}`. Outlines reflect the final expanded headings, including named excerpts.
 - Use relative Markdown links with explicit filenames, including `index.md` for directory links. HTTP, HTTPS, protocol-relative, mail and telephone links remain external. Remote resources still need connectivity. Prefer local images for offline readers.
 - The planner refreshes imports, directory indexes and Home/Up navigation in memory. Canonical metadata, excerpt boundaries, import directives and their generated provenance wrappers are omitted from reader content. Review all remaining prose and comments for publication, including visible status sections. Audience labels and file hashes alone cannot authorize publication.
 - Use simple portable names. Avoid hidden files, absolute paths, parent traversal, platform-reserved names, ambiguous case, symlinks and junctions.
@@ -83,7 +85,7 @@ import { bundleDocuments, readBundle } from '@worklogiq/mdcomposer';
 
 const config = {
   product: 'atlas', version: '1.0.0', revision: 'example-source-1',
-  documents: ['start.md'], contexts: {setup: 'start.md#install'}
+  documents: ['start.md'], toc: true, contexts: {setup: 'start.md#install'}
 };
 const outputDir = 'releases/1.0.0';
 const { changed } = bundleDocuments({ root: '.', config, outputDir });

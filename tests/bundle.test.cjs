@@ -105,6 +105,8 @@ test('bundle refuses scope violations and broken mappings before output', t => {
   fail({ documents: [...config.documents, '../internal.md'] }, /Unsafe/);
   fail({ assets: [] }, /undeclared/);
   fail({ assets: [{id:'hidden',path:'private.md'}] }, /Markdown as an asset/);
+  fail({ assets: [{id:'x',path:'logo.png',variants:{mobile:'private.MARKDOWN'}}] }, /Markdown as an asset/);
+  fail({ documents: ['index.md','guides/topic.md'], assets: [{id:'hidden',path:'detail.md'}] }, /Unselected/);
   fail({ assets: [{id:'x',path:'logo.png',variants:{mobile:'missing.png'}}] }, /Missing declared/);
   fail({ contexts: { bad: 'guides/topic.md#gone' } }, /heading/);
   fail({ contexts: { hidden: 'private.md' } }, /undeclared/);
@@ -120,4 +122,27 @@ test('bundle refuses scope violations and broken mappings before output', t => {
   assert.equal(failed.status, 1);
   assert.match(JSON.parse(failed.stdout).diagnostics[0].message, /index.md:\d+:\d+/);
   assert.ok(!fs.existsSync(path.join(root, 'out')));
+});
+
+test('published excerpts and optional page outlines share final heading IDs and preserve literal comments', t => {
+  const { root, write, build, config } = fixture(t);
+  config.toc = true;
+  write('detail.md', publicDoc('# Source\n\nOutside.\n\n<!-- @excerpt(sample) -->\n\n## **Café**\n\n[Logo][image]\n\n<!-- @endexcerpt -->\n\n[image]: logo.png\n'));
+  write('guides/topic.md', '---\naudience: public\nowner: hidden-owner\n---\n\n# Topic 🍏\n\n## Café\n\n<!-- @embed(../detail.md#excerpt:sample) -->\n\nText <!-- @excerpt(literal) --> example.\n\nText <!-- mdcomposer:toc:start --> example.\n\n~~~md\n<!-- @embed(example.md) -->\n~~~\n');
+  const { manifest } = build();
+  const { files } = readBundle(path.join(root, 'out'));
+  const topic = manifest.documents.find(doc => doc.path === 'guides/topic.md');
+  const contents = files.get(topic.path).toString();
+  assert.deepEqual(topic.headings.map(heading => heading.slug), ['topic-', 'café', 'café-1']);
+  const { start, end } = topic.toc;
+  assert.match(contents.slice(start, end), /^<!-- mdcomposer:toc:start -->[\s\S]*\(#caf%C3%A9-1\)[\s\S]*<!-- mdcomposer:toc:end -->$/);
+  assert.match(contents, /\[image\]: \.\.\/logo\.png/);
+  assert.match(contents, /Text <!-- @excerpt\(literal\) --> example/);
+  assert.match(contents, /Text <!-- mdcomposer:toc:start --> example/);
+  assert.match(contents, /@embed\(example\.md\)/);
+  assert.doesNotMatch(contents, /Outside|hidden-owner|@embed\(\.\.|mdcomposer:embed|@excerpt\(sample/);
+  assert.doesNotMatch(files.get('detail.md').toString(), /@excerpt|@endexcerpt/);
+  const reader = run(path.join(root, 'out'), path.join(__dirname, 'bundle-reader.fixture.cjs'), topic.path);
+  assert.equal(JSON.parse(reader.stdout).body, contents.slice(0, start) + contents.slice(end));
+  assert.deepEqual(build().changed, []);
 });

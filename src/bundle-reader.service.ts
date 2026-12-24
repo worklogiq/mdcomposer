@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { checkDirectory, checkInventory, portablePath } from './distribution.util.js';
 import { safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { externalLink, extractMarkdownLinks, headings, nodeText, parseMarkdown, splitLink, visit } from './markdown.parser.js';
+import { externalLink, extractMarkdownLinks, headingMap, parseMarkdown, splitLink } from './markdown.parser.js';
 import type { BundleConfig, BundleDocument, BundleManifest } from './bundle.types.js';
 
 const label = (value: string, name: string): string => {
@@ -38,19 +38,25 @@ const describe = (file: string, bytes: Buffer): BundleDocument => {
   const text = bytes.toString('utf8');
   if (!Buffer.from(text).equals(bytes)) throw new Error('Invalid Markdown encoding: ' + file);
   const tree = parseMarkdown(text);
-  const titles: string[] = [];
   let start: number | undefined;
   let toc: BundleDocument['toc'];
-  visit(tree, node => {
-    if (node.type === 'heading') titles.push(nodeText(node));
-    if (node.type !== 'html' || !node.position) return;
+  for (const node of tree.children ?? []) {
+    if (node.type !== 'html' || !node.position) continue;
     const comment = node.value?.trim();
-    if (comment === '<!-- mdcomposer:toc:start -->') start = node.position.start.offset;
-    if (comment === '<!-- mdcomposer:toc:end -->' && start !== undefined) toc = { start, end: node.position.end.offset! };
+    if (comment === '<!-- mdcomposer:toc:start -->') {
+      if (toc || start !== undefined) throw new Error('Duplicate bundle TOC: ' + file);
+      start = node.position.start.offset;
+    }
+    if (comment === '<!-- mdcomposer:toc:end -->') {
+      if (start === undefined) throw new Error('Unexpected TOC end: ' + file);
+      toc = { start, end: node.position.end.offset! };
+      start = undefined;
+    }
     if (/^<!--\s*@(include|embed)\b/.test(comment ?? '')) throw new Error('Unresolved import in ' + file + ':' + node.position.start.line);
-  });
-  const outline = headings(text, tree).map(({ depth, slug }, index) => ({ depth, slug, text: titles[index] }));
-  const title = outline.find(item => item.depth === 1)?.text || titles[0] || path.posix.basename(file, '.md');
+  }
+  if (start !== undefined) throw new Error('Unclosed bundle TOC: ' + file);
+  const outline = headingMap(text, tree).map(({ depth, slug, text }) => ({ depth, slug, text }));
+  const title = outline.find(item => item.depth === 1)?.text || outline[0]?.text || path.posix.basename(file, '.md');
   return { id: file, path: file, title, headings: outline, ...(toc && { toc }), sha256: sha256(bytes) };
 };
 
@@ -65,7 +71,7 @@ export const createManifest = (config: BundleConfig, load: (file: string) => Buf
   const ids = new Set<string>(names);
   const assetPaths: string[] = [];
   const asset = (file: string) => {
-    if (/\.md$/i.test(portablePath(file))) throw new Error('Cannot publish Markdown as an asset: ' + file);
+    if (/\.(?:md|mdx|markdown|mdown|mkdn|mkd)$/i.test(portablePath(file))) throw new Error('Cannot publish Markdown as an asset: ' + file);
     assetPaths.push(file);
     return { path: file, sha256: sha256(load(file)) };
   };
