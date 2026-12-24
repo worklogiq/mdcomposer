@@ -60,6 +60,20 @@ test('legacy Status fields are inspectable without inventing acceptance',()=>{
   assert.equal(result.data.state,'draft');assert.equal(result.data.audience,'public');
   assert.equal(api.parseMetadata('# A\nNo metadata.').data.state,undefined);
 });
+test('only authored top-level metadata and visible legacy fields select an audience',()=>{
+  for (const text of [
+    '~~~md\n## Status\n- audience: public\n~~~',
+    '## Status\n\n    audience: public\n',
+    '## Status\n\n~~~md\n- audience: public\n~~~',
+    '## Status\n\n<!-- example\naudience: public\n-->',
+    '> <!-- mdcomposer:meta\n> audience: public\n> -->',
+    'Inline <!-- mdcomposer:meta\naudience: public\n--> example',
+    '<!-- mdcomposer:include:start -->\n## Status\n\n- audience: public\n<!-- mdcomposer:include:end -->',
+    '<!-- mdcomposer:toc:start -->\n<!-- mdcomposer:meta\naudience: public\n-->\n<!-- mdcomposer:toc:end -->'
+  ]) assert.equal(api.parseMetadata(text).data.audience, undefined, text);
+  const mixed='\uFEFF~~~\r\n## Status\r\naudience: public\r\n~~~\r\n## Status\r\n\r\nstate: ready\r\naudience: internal\r\n';
+  assert.deepEqual(api.parseMetadata(mixed).data, {state:'ready', audience:'internal'});
+});
 test('valid empty frontmatter is an empty mapping with or without final newline',()=>{
   for(const text of ['---\n---','---\n---\n','# Heading\n']) {
     const result=api.parseMetadata(text);assert.deepEqual(result.issues,[]);assert.deepEqual(result.data,{});

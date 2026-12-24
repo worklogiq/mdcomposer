@@ -3,7 +3,7 @@ import { createManifest } from './bundle-reader.service.js';
 import { inspectImportRegions, planCompose } from './composer.service.js';
 import { checkInventory, portablePath, writeDistribution } from './distribution.util.js';
 import { inside, safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { parseMarkdown, parseMetadata, visit } from './markdown.parser.js';
+import { frontmatterLength, parseMarkdown, parseMetadata } from './markdown.parser.js';
 import type { BundleManifest, BundleOptions } from './bundle.types.js';
 import type { ComposerConfig } from './composer.types.js';
 
@@ -21,8 +21,8 @@ const publicText = (name: string, contents: string): string => {
   const metadata = parseMetadata(contents, tree);
   if (metadata.issues.length || metadata.data.audience !== 'public') throw new Error('Expected public audience metadata: ' + name);
   const ranges: { start: number; end: number }[] = [];
-  const header = /^(?:\uFEFF)?---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(contents);
-  if (header) ranges.push({ start: 0, end: header[0].length });
+  const header = frontmatterLength(contents);
+  if (header) ranges.push({ start: 0, end: header });
   const { regions, diagnostics } = inspectImportRegions(contents);
   if (diagnostics.length) throw new Error(name + ' ' + diagnostics[0].message);
   for (const region of regions) {
@@ -31,11 +31,11 @@ const publicText = (name: string, contents: string): string => {
     ranges.push({ start: region.start, end: contents.indexOf('-->', region.start) + 3 },
       { start: contents.lastIndexOf('<!--', region.end), end: region.end });
   }
-  visit(tree, node => {
+  for (const node of tree.children ?? []) {
     if (node.type === 'html' && node.position && /^<!--\s*(?:mdcomposer:meta|@(?:end)?excerpt|@public)\b/.test(node.value ?? '')) {
       ranges.push({ start: node.position.start.offset!, end: node.position.end.offset! });
     }
-  });
+  }
   let end = 0;
   let text = '';
   for (const range of ranges.sort((a, b) => a.start - b.start)) {
@@ -66,18 +66,16 @@ export const bundleDocuments = ({root, config, outputDir, dryRun}: BundleOptions
     const file = safePath(source, name);
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error('Missing public document: ' + name);
   }
-  const composition: ComposerConfig = { audience: 'public' };
-  for (const key of ['toc', 'sources'] as const) {
-    if (Object.hasOwn(config, key)) Object.assign(composition, { [key]: Reflect.get(config, key) });
-  }
+  const composition: ComposerConfig = { audience: 'public', toc: config.toc, sources: config.sources };
   const plan = planCompose({ root: source, inputs: config.documents, config: composition });
   if (plan.diagnostics.some(item => item.severity === 'error')) {
     throw new Error(plan.diagnostics.map(d => [d.path, d.line, d.column].filter(Boolean).join(':') + ' ' + d.message).join('\n'));
   }
   const documents = [...config.documents];
   for (const file of Object.keys(plan.sources)) {
-    if (Object.hasOwn(config, 'sources') && file.startsWith('.mdcomposer/')) continue;
-    if (!documents.includes(file) && !declared.has(file)) throw new Error('Unselected Markdown dependency: ' + file);
+    if (config.sources && Object.hasOwn(plan.sources, '.mdcomposer/sources.lock.json') &&
+        (file === '.mdcomposer/sources.lock.json' || file.startsWith('.mdcomposer/sources/'))) continue;
+    if (!documents.includes(file) && (/\.md$/i.test(file) || !declared.has(file))) throw new Error('Unselected Markdown dependency: ' + file);
   }
   const projected = new Map(plan.changes.map(item => [item.path, item.content]));
   for (const change of plan.changes) {
