@@ -7,6 +7,7 @@ export interface Diagnostic {
   column?: number;
 }
 export interface ComposerConfig {
+  toc?: boolean | PageOutline;
   roots?: string[];
   ignore?: string[];
   audience?: 'all' | 'public' | 'internal';
@@ -17,6 +18,12 @@ export interface ComposerConfig {
   publication?: { requirePublicMarkerForCrossRoot?: boolean };
   maxDepth?: number;
   maxExpansionBytes?: number;
+}
+export interface PageOutline {
+  minDepth?: number;
+  maxDepth?: number;
+  minHeadings?: number;
+  exclude?: string[];
 }
 export interface ComposerOptions {
   root: string;

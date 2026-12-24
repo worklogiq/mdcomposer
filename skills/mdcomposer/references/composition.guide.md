@@ -96,6 +96,30 @@ Use standalone top-level comments with up to three spaces of indentation. Names 
 
 Boundary comments remain in the authored source and are omitted from imports. Outer blank lines are removed. Body indentation is retained. Heading and named selections carry referenced definitions even when declared outside the selection. The same file-level cycle checks, audience checks, link relocation and source hashing apply. Declaring an excerpt grants no publishing rights.
 
+## Automatic page tables of contents
+
+Save a project setting such as this in `docs.json`, then run `mdcomposer compose --root . --input docs --config docs.json --dry-run --json`. Omit the last two flags to write. The library accepts the same object as `config` in `planCompose`. Use `index` to rebuild navigation from the text currently on disk, or `compose` to refresh imports first.
+
+```json
+{"roots":["docs"],"toc":{"minDepth":2,"maxDepth":4,"minHeadings":2,"exclude":["appendix"]}}
+```
+
+Setting `toc` to `true` selects levels 2 through 6, at least one heading and no exclusions. Depth bounds are inclusive from 1 to 6. Use final heading IDs for exclusions. In page metadata, `toc: false` opts out and an object overrides project settings for that page. Generation requires an enabled project. Explicit project `false` removes owned outlines during indexing. Omitting the setting leaves existing outlines alone except in public projections, which always refresh or remove generated outlines during indexing.
+
+An opening H1 is the page title. The outline follows opening metadata, title and Home/Up navigation, before the introduction. Untitled pages use the same position without a title. For two level-two headings named Setup with a level-three Requirements heading between them, the result is
+
+```md
+<!-- mdcomposer:toc:start -->
+- [Setup](#setup)
+  - [Requirements](#requirements)
+- [Setup](#setup-1)
+<!-- mdcomposer:toc:end -->
+```
+
+Use a single empty pair of those standalone markers to choose a different insertion point. Each refresh replaces only the managed block. Missing ends, duplicate and overlapping spans fail. A page below the threshold loses its managed block. Directory `index.md` files retain their own navigation and never receive an outline. An authored Contents, Table of contents, TOC or On this page section, or an opening list of local fragment links, suppresses automatic generation. Set `toc: false` for other manual layouts.
+
+The outline uses the final heading IDs shared by section selection and link validation, including duplicate suffixes and imported headings. Labels use escaped plain text. Code examples, YAML fields and the outline itself do not create headings. Imports strip generated outlines. A reader supplying its own navigation can omit the managed span, including its two comments.
+
 ## Read-only managed import inspection
 
 `inspectImportRegions(contents)` accepts Markdown text and returns `{regions,diagnostics}` without loading files, composing content, accessing a repository or using the network. Each region is `{kind,start,end,sha256,directive?}`, where `kind` is `include` or `embed`, and `start`/`end` are original JavaScript UTF-16 string offsets suitable for `contents.slice(start,end)`. Offsets account for a leading BOM and preserve CRLF/LF differences. The lowercase SHA-256 identity hashes the exact UTF-8 bytes of that slice, including start/end markers, payload, attributes and internal line endings. Authored text outside the span does not change its identity; payload or marker edits do.

@@ -1,3 +1,4 @@
+import { outlineSettings, pageHeader, refreshOutline } from './page-outline.service.js';
 import { ExcerptError, readExcerpts, selectPassage, trimBlankLines } from './excerpt.parser.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +104,7 @@ const stripImportPayloads = (contents: string): string => {
 };
 
 const stripMachineContent = (contents: string): string => {
-  const ranges: Region[] = managedRegions(contents, ['nav', 'index']);
+  const ranges: Region[] = managedRegions(contents, ['nav', 'index', 'toc']);
   visit(parseMarkdown(contents), node => {
     if (node.type === 'html' && node.position && /^<!--\s*mdcomposer:meta(?:\s|$)/.test(node.value ?? '')) ranges.push({ start: node.position.start.offset!, end: node.position.end.offset!, kind: 'metadata' });
   });
@@ -112,7 +113,7 @@ const stripMachineContent = (contents: string): string => {
   let output = contents;
   for (const region of ranges.sort((a, b) => b.start - a.start)) {
     // Undo the two generated separators when stripping a page's navigation.
-    const start = region.kind === 'nav' && contents.slice(region.start - 2, region.start) === '\n\n' ? region.start - 2 : region.start;
+    const start = (region.kind === 'nav' || region.kind === 'toc') && contents.slice(region.start - 2, region.start) === '\n\n' ? region.start - 2 : region.start;
     output = output.slice(0, start) + output.slice(region.end);
   }
   return trimBlankLines(output);
@@ -304,7 +305,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
       const original = wrap ? load(file) : normalize(load(file));
       const inheritedRegions = wrap ? managedRegions(original, ['include', 'embed']) : [];
       const hasExcerpts = /@(?:end)?excerpt\b/.test(original);
-      if (hasExcerpts) readExcerpts(original, file, managedRegions(original, ['include', 'embed', 'nav', 'index']));
+      if (hasExcerpts) readExcerpts(original, file, managedRegions(original, ['include', 'embed', 'nav', 'index', 'toc']));
       let contents = original;
       if (!wrap) {
         contents = stripMachineContent(stripImportPayloads(original));
@@ -363,9 +364,11 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
       if (!selected(original)) return original;
       if (publicProjection) {
         // Stale generated text has no independent audience. Every span must have a refresh path.
-        const regions = managedRegions(original, ['include', 'embed', 'nav', 'index'] as const);
+        const regions = managedRegions(original, ['include', 'embed', 'nav', 'index', 'toc'] as const);
         for (const region of regions) {
-          if (region.kind === 'nav' || region.kind === 'index') {
+          if (region.kind === 'toc') {
+            if (!plan.operations.includes('index')) throw new Error('Public projection must refresh page TOCs.');
+          } else if (region.kind === 'nav' || region.kind === 'index') {
             const expected = path.basename(file) === 'index.md' ? 'index' : 'nav';
             if (region.kind !== expected || !plan.operations.includes('index')) throw new Error('Public projection must refresh navigation and index regions.');
           } else if (!plan.operations.includes(region.kind)) throw new Error(`Public projection must refresh ${region.kind} regions.`);
@@ -447,14 +450,23 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
           const block = `<!-- mdcomposer:nav:start -->\n[Home](${relativeHome ? `${relativeHome}/` : './'}index.md) | [Up](./index.md)\n<!-- mdcomposer:nav:end -->`;
           if (regions.length) documents.set(file, contents.slice(0, regions[0].start) + generatedLines(block, lineEnding(contents, regions[0].start)) + contents.slice(regions[0].end));
           else {
-            const imports = managedRegions(contents, ['include', 'embed']);
-            const heading = parseMarkdown(contents).children?.find(node => node.type === 'heading' &&
-              !imports.some(region => region.start <= node.position!.start.offset! && node.position!.start.offset! < region.end));
-            const end = heading?.position?.end.offset ?? (contents.startsWith('\uFEFF') ? 1 : 0);
+            const { end } = pageHeader(contents);
             const ending = lineEnding(contents, end);
-            documents.set(file, contents.slice(0, end) + (heading ? ending + ending : '') + generatedLines(block, ending) + (heading ? '' : ending + ending) + contents.slice(end));
+            const prefix = contents.slice(0, end);
+            const afterHeading = prefix.trim() && !prefix.endsWith('\n');
+            documents.set(file, prefix + (afterHeading ? ending + ending : '') + generatedLines(block, ending) + (afterHeading ? '' : ending + ending) + contents.slice(end));
           }
         } catch (error) { plan.diagnostics.push(message('navigation', file, error)); }
+      }
+      const project = outlineSettings(config.toc);
+      if ((project?.minDepth ?? 2) > (project?.maxDepth ?? 6)) throw new Error('toc.minDepth exceeds maxDepth.');
+      for (const [file, contents] of documents) {
+        if (!selected(contents) || (config.toc === undefined && !publicProjection)) continue;
+        try {
+          const regions = managedRegions(contents, ['include', 'embed', 'nav', 'index', 'toc']);
+          const options = path.basename(file) === 'index.md' ? undefined : project;
+          documents.set(file, refreshOutline(contents, regions, options, lineEnding(contents)));
+        } catch (error) { plan.diagnostics.push(message('toc', file, error)); }
       }
     }
     for (const target of targetMap.values()) {
