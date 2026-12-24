@@ -1,5 +1,5 @@
 ﻿import type { ComposerConfig, PageOutline } from './composer.types.js';
-import { frontmatterLength, headingMap, parseMarkdown, parseMetadata, visit } from './markdown.parser.js';
+import { extractMarkdownLinks, frontmatterLength, headingMap, parseMarkdown, parseMetadata } from './markdown.parser.js';
 
 interface Region { kind: string; start: number; end: number }
 
@@ -54,16 +54,19 @@ export const refreshOutline = (contents: string, regions: Region[], project: Pag
   const options = page === true || page === undefined ? project : {...project, ...settings(page)};
   const {minDepth = 2, maxDepth = 6, minHeadings = 1, exclude = []} = options;
   if (minDepth > maxDepth) throw new Error('toc.minDepth exceeds maxDepth.');
-  const {end, title} = pageHeader(input, regions, tree);
+  const {end: headerEnd, title} = pageHeader(input, regions, tree);
+  // Earlier versions placed Home/Up after the first heading of any depth.
+  // Keep that existing placement without attaching a marker to authored text.
+  const end = Math.max(headerEnd, regions.find(region => region.kind === 'nav')?.end ?? 0);
   const inside = (start: number, all = false) => regions.some(region =>
     (all || region.kind === 'nav' || region.kind === 'toc') && region.start <= start && start < region.end);
   const entries = headingMap(input, tree);
   if (entries.some(entry => entry.start !== title && !inside(entry.start, true) && manualLabels.test(entry.text.trim()))) return without;
   const first = tree.children?.find(node => node.position && node.position.start.offset! >= end && !inside(node.position.start.offset!));
   if (first?.type === 'list') {
-    const links: string[] = [];
-    visit(first, node => { if (node.type === 'link') links.push(node.url!); });
-    if (links.length && links.every(link => link.startsWith('#'))) return without;
+    const links = extractMarkdownLinks(input, tree).filter(link =>
+      link.start >= first.position!.start.offset! && link.end <= first.position!.end.offset!);
+    if (links.length && links.every(link => link.destination.startsWith('#'))) return without;
   }
 
   const lines: string[] = [];
