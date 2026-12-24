@@ -22,6 +22,7 @@ test('skill export previews without creation and runs after relocation without s
   assert.equal(fs.readFileSync(path.join(project,'local.md'),'utf8').replace(/\r\n<!-- mdcomposer:include:start[^]*?<!-- mdcomposer:include:end -->/,''),authored);
   assert.ok(fs.existsSync(path.join(relocated,'LICENSE')));assert.ok(fs.existsSync(path.join(relocated,'assets/manifest.json')));
   const manifest=JSON.parse(fs.readFileSync(path.join(relocated,'assets/manifest.json'),'utf8'));assert.equal(manifest.package,'@worklogiq/mdcomposer');
+  assert.equal(manifest.version,require('../package.json').version);
   const again=run([path.join(relocated,'scripts/mdcomposer.cli.cjs'),'export-skill','--output',path.join(directory,'another')]);assert.equal(again.status,1);assert.match(again.stderr,/already an export/);
 });
 test('skill export refuses every change if one destination conflicts',t=>{
@@ -42,6 +43,28 @@ test('packed package installs offline and exposes both library formats and CLI',
   assert.equal(metadata.files.some(item=>item.path.startsWith('node_modules/')),false);
   const consumer=path.join(directory,'consumer');fs.mkdirSync(consumer);fs.writeFileSync(path.join(consumer,'package.json'),'{}\n');
   const installed=run([npm,'install','--ignore-scripts','--offline','--no-audit','--no-fund',path.join(directory,metadata.filename)],{cwd:consumer});assert.equal(installed.status,0,installed.stderr);
+  for (const file of paths) assert.doesNotMatch(file, /^(docs\/internal|\.github|\.stavel-config)|\.map$|\.npmrc/);
+  const approved=new Set(['dist/THIRD-PARTY-NOTICES.txt']);
+  for (const entry of ['index.js','index.cjs','mdcomposer.cli.cjs']) {
+    approved.add('dist/'+entry); approved.add('dist/'+entry+'.LEGAL.txt');
+  }
+  for (const entry of fs.readdirSync(path.join(root,'src')).filter(file=>file.endsWith('.ts'))) {
+    for (const suffix of ['.d.ts','.d.cts']) approved.add('dist/'+entry.slice(0,-3)+suffix);
+  }
+  for (const file of paths) if (file.startsWith('dist/')) assert.ok(approved.has(file),'Unexpected packed output: '+file);
+  const installedRoot=path.join(consumer,'node_modules/@worklogiq/mdcomposer');
+  const notices=fs.readFileSync(path.join(installedRoot,'dist/THIRD-PARTY-NOTICES.txt'),'utf8');
+  for(const name of ['github-slugger','mdast-util-from-markdown','micromark','yaml']) assert.ok(notices.includes(name+'@'));
+  assert.ok(!notices.includes('typescript@'));
+  for (const [file,load] of [['use.mts',"import * as api from '@worklogiq/mdcomposer';"],['use.cts',"import api = require('@worklogiq/mdcomposer');"]]) {
+    fs.writeFileSync(path.join(consumer,file),load+"\nconst plan: api.ComposePlan = api.planCompose({root: '.'}); if(plan.format !== 1) throw Error('plan');\n");
+  }
+  const compile=run([path.join(root,'node_modules/typescript/bin/tsc'),'--strict','--module','NodeNext','--target','ES2022',
+    '--typeRoots',path.join(root,'node_modules/@types'),'--types','node','use.mts','use.cts'],{cwd:consumer});
+  assert.equal(compile.status,0,compile.stdout+compile.stderr);
+  for(const file of ['use.mjs','use.cjs']) {
+    const result=run([file],{cwd:consumer});assert.equal(result.status,0,result.stderr);
+  }
   const cjs=run(['-e','console.log(typeof require("@worklogiq/mdcomposer").planCompose)'],{cwd:consumer});assert.equal(cjs.status,0,cjs.stderr);assert.equal(cjs.stdout.trim(),'function');
   const esm=run(['--input-type=module','-e','import { lintDocuments } from "@worklogiq/mdcomposer"; console.log(typeof lintDocuments);'],{cwd:consumer});assert.equal(esm.status,0,esm.stderr);assert.equal(esm.stdout.trim(),'function');
   const help=run([path.join(consumer,'node_modules/@worklogiq/mdcomposer/dist/mdcomposer.cli.cjs'),'--help'],{cwd:consumer});assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/whole-document/);

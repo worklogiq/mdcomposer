@@ -82,7 +82,7 @@ const exportSkill = (output: string, dryRun: boolean): ComposePlan => {
   const thirdParty = path.join(packageRoot, 'dist/THIRD-PARTY-NOTICES.txt');
   if (fs.existsSync(thirdParty)) planned['scripts/THIRD-PARTY-NOTICES.txt'] = fs.readFileSync(thirdParty, 'utf8');
   planned.LICENSE = fs.readFileSync(path.join(packageRoot, 'LICENSE'), 'utf8');
-  planned['assets/manifest.json'] = JSON.stringify({ package: '@worklogiq/mdcomposer', version: '0.1.0', files: Object.fromEntries(Object.entries(planned).map(([file, content]) => [file.replace(/\\/g, '/'), sha256(content)])) }, null, 2) + '\n';
+  planned['assets/manifest.json'] = JSON.stringify({ package: '@worklogiq/mdcomposer', version: JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version, files: Object.fromEntries(Object.entries(planned).map(([file, content]) => [file.replace(/\\/g, '/'), sha256(content)])) }, null, 2) + '\n';
   const plan: ComposePlan = { format: 1, root, sources: {}, changes: [], diagnostics: [], operations: [] };
   for (const [relative, content] of Object.entries(planned)) {
     const file = path.relative(root, path.join(destination, relative)).replace(/\\/g, '/');

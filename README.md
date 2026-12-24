@@ -36,7 +36,7 @@ Select an existing Markdown file for the last command. If the executable is miss
 
 - [Composition and configuration](skills/mdcomposer/references/composition.guide.md)
 - [Preparing a distributable document](skills/mdcomposer/references/composition.guide.md#prepare-a-distributable-document)
-- [Extraction provenance and verification boundaries](docs/internal/dev/mdcomposer-provenance.overview.md)
+- [Extraction provenance and verification boundaries](https://github.com/worklogiq/mdcomposer/blob/main/docs/internal/dev/mdcomposer-provenance.overview.md)
 - [Agent skill](skills/mdcomposer/SKILL.md)
 - [MIT license](LICENSE)
 
