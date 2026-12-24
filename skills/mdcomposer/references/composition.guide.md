@@ -45,6 +45,8 @@ Roots and output directories are relative to the consumer root. Defaults are roo
 
 Consumers own lifecycle enums, filename kinds, acceptance, archive policy and application-specific layout. A required field check only establishes its presence. Missing values that cannot be inferred remain diagnostics; metadata initialization never marks documents accepted. Legacy `## Status` fields are readable when no canonical comment/frontmatter metadata exists.
 
+Use a top-level metadata comment or opening YAML frontmatter. A legacy Status heading must be an authored, top-level heading with visible fields in paragraphs or hyphen lists. Fenced examples, block quotes, inline comments and generated regions cannot supply the page's publication metadata or its standalone `<!-- @public -->` marker.
+
 ## Include and embed
 
 Select Markdown inside the explicit consumer root. For cross-repository imports configure `sources` with a repository, ref and allowed paths per alias. Run `acquire --root . --config sources.json` explicitly before using `<!-- @embed(repo:alias/path.md#heading) -->`. The composer reads hash-verified local sources. Only explicit acquisition can contact GitHub.

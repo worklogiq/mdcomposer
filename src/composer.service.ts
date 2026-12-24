@@ -5,7 +5,7 @@ import path from 'node:path';
 import { stringify } from 'yaml';
 import type { ComposeOptions, ComposePlan, ComposerConfig, ComposerOptions, Diagnostic, ImportRegionInspection, LintResult } from './composer.types.js';
 import { globMatch, inside, markdownFiles, posix, safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { decodePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
+import { authoredBlocks, decodePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
 import type { AstNode } from './markdown.parser.js';
 import type { MetadataResult } from './composer.types.js';
 import { offlineSources, sourceCache } from './sources.service.js';
@@ -19,9 +19,7 @@ class SourceError extends Error {
 const message = (ruleId: string, file: string, error: unknown): Diagnostic => ({ ruleId, severity: 'error', path: file, ...(error instanceof ExcerptError ? { path: error.path, line: error.line } : {}), message: error instanceof Error ? error.message : String(error) });
 const audienceOf = (contents: string, config: ComposerConfig): string => String(parseMetadata(contents).data.audience ?? config.defaultAudience ?? 'internal');
 const hasPublicMarker = (contents: string): boolean => {
-  let found = false;
-  visit(parseMarkdown(contents), node => { if (node.type === 'html' && node.value?.trim() === '<!-- @public -->') found = true; });
-  return found;
+  return authoredBlocks(parseMarkdown(contents)).some(node => node.type === 'html' && node.value?.trim() === '<!-- @public -->');
 };
 const titleOf = (contents: string, filename: string): string => {
   const node = parseMarkdown(contents).children?.find(child => child.type === 'heading');
