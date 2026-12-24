@@ -83,6 +83,18 @@ test('index handles untitled documents, manual outlines, audience, depth, opt-ou
   assert.equal(api.lintDocuments({root:options.root}).ok,true);
 });
 
+test('legacy Home/Up below a section stays intact on an untitled page, and manual reference lists win', t => {
+  const intro = 'Intro.\n\n## One\n\n';
+  const nav = '<!-- mdcomposer:nav:start -->\n[Home](./index.md) | [Up](./index.md)\n<!-- mdcomposer:nav:end -->';
+  const manual = '# Guide\n\n- [Go][topic]\n\n## One\n\n[topic]: #one\n';
+  const {options, read} = setup(t, {'page.md':intro + nav + '\n\n## Two\n', 'manual.md':manual});
+  apply(options);
+  assert.ok(read('page.md').startsWith(intro + nav + '\n\n<!-- mdcomposer:toc:start -->'));
+  assert.equal(block(read('page.md')), '- [One](#one)\n- [Two](#two)');
+  assert.equal(block(read('manual.md')), undefined);
+  assert.deepEqual(apply(options), []);
+});
+
 test('public output never inherits a stale TOC, unselected pages stay untouched and malformed spans refuse', t => {
   const stale = '<!-- mdcomposer:toc:start -->\nPrivate payload\n<!-- mdcomposer:toc:end -->';
   const header = '---\naudience: public\n---\n# Title\n\n';

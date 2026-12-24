@@ -43,7 +43,7 @@ test('packed package installs offline and exposes both library formats and CLI',
   assert.equal(metadata.files.some(item=>item.path.startsWith('node_modules/')),false);
   const consumer=path.join(directory,'consumer');fs.mkdirSync(consumer);fs.writeFileSync(path.join(consumer,'package.json'),'{}\n');
   const installed=run([npm,'install','--ignore-scripts','--offline','--no-audit','--no-fund',path.join(directory,metadata.filename)],{cwd:consumer});assert.equal(installed.status,0,installed.stderr);
-  for (const file of paths) assert.doesNotMatch(file, /^(docs\/internal|\.github|\.stavel-config)|\.map$|\.npmrc/);
+  for (const file of paths) assert.doesNotMatch(file, /\/\.mdcomposer\/|^(docs\/internal|\.github|\.stavel-config)|\.map$|\.npmrc/);
   const approved=new Set(['dist/THIRD-PARTY-NOTICES.txt']);
   for (const entry of ['index.js','index.cjs','mdcomposer.cli.cjs']) {
     approved.add('dist/'+entry); approved.add('dist/'+entry+'.LEGAL.txt');
