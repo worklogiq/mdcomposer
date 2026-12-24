@@ -191,7 +191,7 @@ export const splitLink = (url: string): { pathname: string; fragment: string; qu
 };
 export const decodePath = (value: string): string => { try { return decodeURIComponent(value); } catch { return value; } };
 
-const destinationRanges = (contents: string): { start: number; end: number }[] => {
+export const destinationRanges = (contents: string): { start: number; end: number }[] => {
   const events = postprocess(parse().document().write(preprocess()(markdownBody(contents), undefined, true)));
   const offset = contents.startsWith('\uFEFF') ? 1 : 0;
   return events.flatMap(([event, token]) => event === 'enter' && ['resourceDestinationString', 'definitionDestinationString'].includes(token.type) && token.start.offset !== undefined && token.end.offset !== undefined ? [{ start: token.start.offset + offset, end: token.end.offset + offset }] : []);

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { transformBundle } from './destination.service.js';
 import fs from 'node:fs';
 import { bundleDocuments, readBundle } from './bundle.service.js';
 import path from 'node:path';
@@ -22,6 +23,7 @@ Commands:
   metadata init            Add missing metadata blocks with draft defaults.
   plan                     Print a JSON composition plan without writing.
   apply --plan FILE        Apply a previously reviewed JSON plan.
+  transform                Rewrite a verified --input DIR with --config FILE --out DIR.
   export-skill --output DIR  Export a standalone skill with bundled CLI.
 
 Options:
@@ -121,6 +123,20 @@ const main = async (): Promise<void> => {
     if (command === 'export-skill') {
       if (!values.output) throw new ArgumentError('export-skill requires --output DIR.');
       display(exportSkill(values.output, dryRun), json); return;
+    }
+    if (command === 'transform') {
+      if (!values.root || inputs.length !== 1 || !values.config || !values.out || positional.length ||
+          Object.keys(values).some(key => !['root', 'config', 'out'].includes(key))) {
+        throw new ArgumentError('Use transform --root PATH --input DIR --config FILE --out DIR.');
+      }
+      const root = safeRoot(values.root);
+      const config = JSON.parse(fs.readFileSync(safePath(root, values.config), 'utf8'));
+      const result = transformBundle({ root, inputDir: inputs[0], config, outputDir: values.out, dryRun });
+      if (dryRun && !json) {
+        for (const item of result.rewrites) console.log(item.path + ':' + item.line + ' ' + item.from + ' -> ' + item.to);
+      }
+      display(dryRun ? { ...result, changes: result.changed } : result, json);
+      return;
     }
     if (command === 'apply') {
       if (!values.plan) throw new ArgumentError('apply requires --plan FILE.');
