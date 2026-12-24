@@ -66,15 +66,14 @@ export const bundleDocuments = ({root, config, outputDir, dryRun}: BundleOptions
     const file = safePath(source, name);
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error('Missing public document: ' + name);
   }
-  const composition: ComposerConfig = { audience: 'public', toc: config.toc,
-    ...('sources' in config ? { sources: config.sources } : {}) };
+  const composition: ComposerConfig = { audience: 'public', toc: config.toc, sources: config.sources };
   const plan = planCompose({ root: source, inputs: config.documents, config: composition });
   if (plan.diagnostics.some(item => item.severity === 'error')) {
     throw new Error(plan.diagnostics.map(d => [d.path, d.line, d.column].filter(Boolean).join(':') + ' ' + d.message).join('\n'));
   }
   const documents = [...config.documents];
   for (const file of Object.keys(plan.sources)) {
-    if ('sources' in config && Object.hasOwn(plan.sources, '.mdcomposer/sources.lock.json') &&
+    if (config.sources && Object.hasOwn(plan.sources, '.mdcomposer/sources.lock.json') &&
         (file === '.mdcomposer/sources.lock.json' || file.startsWith('.mdcomposer/sources/'))) continue;
     if (!documents.includes(file) && (/\.md$/i.test(file) || !declared.has(file))) throw new Error('Unselected Markdown dependency: ' + file);
   }

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { bundleDocuments, readBundle } = require('../dist/index.cjs');
+const { bundleDocuments, readBundle, planAcquisition, applyChanges } = require('../dist/index.cjs');
 const cli = path.resolve(__dirname, '../dist/mdcomposer.cli.cjs');
 const run = (cwd, ...args) => spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
 const publicDoc = body => '<!-- mdcomposer:meta\naudience: public\nowner: editorial-only\n-->\n\n' + body;
@@ -102,6 +102,8 @@ test('bundle refuses scope violations and broken mappings before output', t => {
   fail({ documents: [] }, /Select/);
   fail({ documents: ['index.md','guides/topic.md'] }, /Unselected/);
   fail({ documents: [...config.documents, 'private.md'] }, /public audience/);
+  write('private.md', '# Private\n\n~~~md\n## Status\n- audience: public\n~~~\n');
+  fail({ documents: [...config.documents, 'private.md'] }, /public audience/);
   fail({ documents: [...config.documents, '../internal.md'] }, /Unsafe/);
   fail({ assets: [] }, /undeclared/);
   fail({ assets: [{id:'hidden',path:'private.md'}] }, /Markdown as an asset/);
@@ -145,4 +147,29 @@ test('published excerpts and optional page outlines share final heading IDs and 
   const reader = run(path.join(root, 'out'), path.join(__dirname, 'bundle-reader.fixture.cjs'), topic.path);
   assert.equal(JSON.parse(reader.stdout).body, contents.slice(0, start) + contents.slice(end));
   assert.deepEqual(build().changed, []);
+});
+
+test('publish a pinned named passage offline without disclosing unselected text, lock or cache', async t => {
+  const { root, write, config, build } = fixture(t);
+  const up = { repository: 'org/docs', provider: 'fixture', ref: 'branch:main', paths: ['docs/a.md'], links: { 'docs/image.png': 'logo.png' } };
+  config.sources = { up };
+  write('detail.md', publicDoc('<!-- @embed(repo:up/docs/a.md#excerpt:setup) -->\n'));
+  const cacheRoot = path.join(root, 'docs/public');
+  const fixtureAdapter = {
+    async resolve() { return 'a'.repeat(40); },
+    async read() { return Buffer.from(publicDoc('Unselected.\n\n<!-- @excerpt(setup) -->\n## Café\n\n![Logo](image.png)\n<!-- @endexcerpt -->\n')); }
+  };
+  applyChanges(await planAcquisition({ root: cacheRoot, sources: config.sources, adapters: { fixture: fixtureAdapter } }));
+  assert.throws(() => build(), /publish: true/);
+  up.publish = true;
+  const { manifest } = build();
+  const { files } = readBundle(path.join(root, 'out'));
+  assert.equal(manifest.documents.find(doc => doc.path === 'guides/topic.md').headings.at(-1).slug, 'café-1');
+  assert.match(files.get('detail.md').toString(), /!\[Logo\]\(\.\/logo.png\)/);
+  assert.doesNotMatch([...files.values()].join(''), /Unselected|repo:up|\.mdcomposer|org\/docs/);
+  assert.ok(![...files.keys()].some(file => file.startsWith('.mdcomposer/')));
+  assert.deepEqual(build().changed, []);
+  write('.mdcomposer/sources/up/' + 'a'.repeat(40) + '/docs/a.md', 'different');
+  assert.throws(() => build({outputDir: 'next'}), /integrity/);
+  assert.equal(fs.existsSync(path.join(root, 'next')), false);
 });
