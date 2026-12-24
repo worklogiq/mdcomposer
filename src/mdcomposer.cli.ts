@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { bundleDocuments, readBundle } from './bundle.service.js';
 import path from 'node:path';
-import { applyChanges, lintDocuments, planCompose, validateMetadata } from './index.js';
+import { applyChanges, lintDocuments, planAcquisition, planCompose, validateMetadata } from './index.js';
 import { markdownFiles, safeRoot, safePath, sha256 } from './filesystem.util.js';
 import type { ComposerConfig, ComposePlan, Diagnostic, Operation } from './composer.types.js';
 
@@ -13,6 +13,7 @@ Usage: mdcomposer <command> --root PATH [options]
 Commands:
   bundle                   Build public docs with --config FILE --out DIR.
   verify-bundle            Verify a standalone bundle at --root DIR offline.
+  acquire                  Fetch configured Markdown sources and lock revisions.
   compose                  Expand imports, generate indexes/navigation, validate.
   index                    Generate directory indexes and Home/Up navigation.
   include                  Expand whole-document @include directives.
@@ -24,6 +25,8 @@ Commands:
   export-skill --output DIR  Export a standalone skill with bundled CLI.
 
 Options:
+  --refresh                Re-resolve configured sources during acquire.
+  --private OWNER/REPO     Use MDCOMPOSER_GITHUB_TOKEN for that repo on acquire.
   --root PATH              Explicit consumer repository root (required for docs).
   --input PATH             Relative file/directory/glob; repeat to select inputs.
   --config FILE            JSON ComposerConfig, relative to root unless absolute.
@@ -36,8 +39,8 @@ Options:
   --help, -h               Show this help without operating on documents.
 
 Exit codes: 0 success, 1 validation/refusal, 2 invalid arguments.
-No command installs packages, executes target code, performs Git operations,
-or accesses the network. Runtime: Node 20.19+; Node 24 LTS recommended.
+Only acquire can use the network, including during preview. No command installs
+packages, executes target code or operates Git. Runtime: Node 20.19+.
 `;
 
 class ArgumentError extends Error {}
@@ -46,10 +49,10 @@ const parseOptions = (args: string[]): { values: Record<string, string>; inputs:
   const inputs: string[] = [];
   const flags = new Set<string>();
   const positional: string[] = [];
-  const allowedValues = new Set(['root', 'input', 'config', 'out', 'output-plan', 'format', 'audience', 'output', 'plan']);
+  const allowedValues = new Set(['root', 'input', 'config', 'out', 'output-plan', 'format', 'audience', 'output', 'plan', 'private']);
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (['--json', '--dry-run', '-n', '--help', '-h'].includes(argument)) { flags.add(argument); continue; }
+    if (['--json', '--dry-run', '-n', '--help', '-h', '--refresh'].includes(argument)) { flags.add(argument); continue; }
     if (!argument.startsWith('-')) { positional.push(argument); continue; }
     const equal = argument.indexOf('=');
     const key = argument.slice(2, equal < 0 ? undefined : equal);
@@ -105,7 +108,7 @@ const display = (value: unknown, json: boolean): void => {
   console.log(result.changes ? `${result.changes.length} planned file change(s).` : result.changed ? `${result.changed.length} file(s) changed.` : result.ok ? 'Markdown checks passed.' : 'Markdown checks failed.');
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const args = process.argv.slice(2);
   if (!args.length || args.includes('--help') || args.includes('-h')) { console.log(help); return; }
   let json = args.includes('--json');
@@ -114,6 +117,7 @@ const main = (): void => {
     const { values, inputs, flags, positional } = parseOptions(args);
     json = flags.has('--json');
     const dryRun = flags.has('--dry-run') || flags.has('-n');
+    if (command !== 'acquire' && (flags.has('--refresh') || values.private)) throw new ArgumentError('--refresh and --private require acquire.');
     if (command === 'export-skill') {
       if (!values.output) throw new ArgumentError('export-skill requires --output DIR.');
       display(exportSkill(values.output, dryRun), json); return;
@@ -140,10 +144,17 @@ const main = (): void => {
       display(dryRun ? { manifest, changes: changed } : { manifest, changed }, json);
       return;
     }
-    if (!['compose', 'index', 'include', 'embed', 'lint', 'metadata', 'plan'].includes(command)) throw new ArgumentError(`Unknown command: ${command}`);
+    if (!['acquire', 'compose', 'index', 'include', 'embed', 'lint', 'metadata', 'plan'].includes(command)) throw new ArgumentError(`Unknown command: ${command}`);
     if (!values.root) throw new ArgumentError('An explicit --root PATH is required.');
     const root = safeRoot(values.root);
     const config: ComposerConfig = values.config ? JSON.parse(fs.readFileSync(path.resolve(root, values.config), 'utf8')) : {};
+    if (command === 'acquire') {
+      if (!values.config || positional.length || inputs.length || Object.keys(values).some(key => !['config', 'root', 'private'].includes(key))) throw new ArgumentError('Use acquire --root PATH --config FILE [--refresh] [--private OWNER/REPO].');
+      const githubAuth = values.private ? { repository: values.private, token: process.env.MDCOMPOSER_GITHUB_TOKEN ?? '' } : undefined;
+      const plan = await planAcquisition({ root, sources: config.sources ?? {}, refresh: flags.has('--refresh'), githubAuth });
+      display(dryRun ? { changes: plan.changes.map(({ path, content }) => ({ path, sha256: sha256(content) })) } : applyChanges(plan), json);
+      return;
+    }
     if (values.format) {
       if (!['comment', 'frontmatter'].includes(values.format)) throw new ArgumentError('Format must be comment or frontmatter.');
       config.metadataFormat = values.format as 'comment' | 'frontmatter';
@@ -177,4 +188,4 @@ const main = (): void => {
     process.exitCode = error instanceof ArgumentError ? 2 : 1;
   }
 };
-main();
+void main();
