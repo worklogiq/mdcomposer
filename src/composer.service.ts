@@ -8,6 +8,13 @@ import { globMatch, inside, markdownFiles, posix, safePath, safeRoot, sha256 } f
 import { decodePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
 import type { AstNode } from './markdown.parser.js';
 import type { MetadataResult } from './composer.types.js';
+import { offlineSources, sourceCache } from './sources.service.js';
+
+class SourceError extends Error {
+  constructor(readonly file: string, readonly line: number, error: unknown) {
+    super(error instanceof Error ? error.message : String(error));
+  }
+}
 
 const message = (ruleId: string, file: string, error: unknown): Diagnostic => ({ ruleId, severity: 'error', path: file, ...(error instanceof ExcerptError ? { path: error.path, line: error.line } : {}), message: error instanceof Error ? error.message : String(error) });
 const audienceOf = (contents: string, config: ComposerConfig): string => String(parseMetadata(contents).data.audience ?? config.defaultAudience ?? 'internal');
@@ -207,6 +214,9 @@ const lintVirtual = (root: string, documents: Map<string, string>, files: string
           continue;
         }
         const targetFile = resolved.file;
+        if (sourceCache(targetFile) && documentAudience(sourceAnalysis) === (config.publicAudience ?? 'public')) {
+          throw new Error('Public links cannot target the source cache. Map this reference to a reviewed local file: ' + link.destination);
+        }
         if (targetFile.toLowerCase().endsWith('.md')) {
           const targetContents = readDocument(targetFile);
           const targetAnalysis = analyze(targetFile, targetContents);
@@ -277,6 +287,14 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
   try {
     plan.root = safeRoot(options.root);
     const root = plan.root;
+    const remote = offlineSources(plan, config.sources);
+    const resolveImport = (file: string, destination: string) => {
+      const source = remote.imported(file, destination);
+      if (source) return source;
+      const target = relativeTarget(root, file, destination);
+      if (sourceCache(target.file)) throw new Error('Use repo:alias/path for pinned sources.');
+      return target;
+    };
     if (plan.operations.some(operation => !['include', 'embed', 'index', 'metadata'].includes(operation))) throw new Error('Unknown composition operation.');
     const targetMap = compositionTargets(root, options.targetMap);
     const absoluteTargets = Object.fromEntries([...targetMap].map(([source, target]) => [path.resolve(root, source), path.resolve(root, target)]));
@@ -287,8 +305,10 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
         const absolute = safePath(root, file);
         if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) throw new Error(`Import does not exist: ${file}`);
         const bytes = fs.readFileSync(absolute);
+        const digest = sha256(bytes);
+        if (Object.hasOwn(plan.sources, file) && plan.sources[file] !== digest) throw new Error('Source changed while composing: ' + file);
         originals.set(file, bytes.toString('utf8'));
-        plan.sources[file] = sha256(bytes);
+        plan.sources[file] = digest;
       }
       return originals.get(file)!;
     };
@@ -320,24 +340,40 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
           contents = section ? selectPassage(contents, file, section) : trimBlankLines(contents);
         }
       }
+      Object.assign(absoluteTargets, remote.links(file, contents));
       const replacements: { start: number; end: number; content: string }[] = [];
       let expandedBytes = Buffer.byteLength(contents, 'utf8');
       visit(parseMarkdown(contents), node => {
         const directive = readCompositionDirective(contents, node);
-        if (!directive || !plan.operations.includes(directive.kind)) return;
+        if (!directive) return;
+        if (!plan.operations.includes(directive.kind)) {
+          if (remote.owner(file) && directive.standalone) throw new Error('Remote content has a nested directive. Use compose with both import operations.');
+          return;
+        }
         const { start, end, target: destination } = directive;
         if (inheritedRegions.some(region => start >= region.start && end <= region.end)) return;
         if (!directive.standalone) throw new Error('Composition directives must occupy a standalone line.');
-        if (!destination || destination.startsWith('/') || externalLink(destination)) throw new Error(`Import must be a relative Markdown path: ${destination}`);
+        if (!destination || destination.startsWith('/') || (externalLink(destination) && !destination.startsWith('repo:'))) throw new Error(`Import must be a relative Markdown path: ${destination}`);
         const parsed = splitLink(destination);
         if (parsed.query) throw new Error(`Import queries are not supported: ${destination}`);
         if (directive.kind === 'include' && parsed.fragment) throw new Error('Include accepts a complete Markdown file; use embed for a heading section.');
-        const target = relativeTarget(root, file, destination);
+        let target;
+        try { target = resolveImport(file, destination); }
+        catch (error) { throw new SourceError(file, node.position!.start.line, error); }
         if (!target.file.toLowerCase().endsWith('.md')) throw new Error(`Import must target a Markdown file: ${destination}`);
         const source = load(target.file);
+        const alias = remote.owner(target.file);
+        if (alias) {
+          const metadata = parseMetadata(source);
+          if (metadata.issues.length) throw new Error('Invalid remote metadata: ' + destination);
+          if (audienceOf(original, config) === (config.publicAudience ?? 'public')) {
+            if (metadata.data.audience !== (config.publicAudience ?? 'public')) throw new Error('Public composition requires explicit public remote metadata: ' + destination);
+            if (config.sources?.[alias].publish !== true) throw new Error('Public composition requires publish: true for ' + alias);
+          }
+        }
         if (audienceOf(original, config) === (config.publicAudience ?? 'public')) {
           if (audienceOf(source, config) !== (config.publicAudience ?? 'public')) throw new Error(`Public composition imports internal content: ${destination}`);
-          if (config.publication?.requirePublicMarkerForCrossRoot && ownerRoot(file) !== ownerRoot(target.file)) {
+          if (config.publication?.requirePublicMarkerForCrossRoot && (remote.owner(file) !== remote.owner(target.file) || ownerRoot(file) !== ownerRoot(target.file))) {
             if (parseMetadata(source).data.audience !== (config.publicAudience ?? 'public')) throw new Error(`Public cross-root import requires explicit public audience metadata: ${destination}`);
             if (!hasPublicMarker(source)) throw new Error(`Public cross-root import requires <!-- @public -->: ${destination}`);
           }
@@ -346,7 +382,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
         const provenance = sha256(stripMachineContent(stripImportPayloads(normalize(source))));
         const existingRegion = inheritedRegions.find(region => region.kind === directive.kind && region.start >= end && !contents.slice(end, region.start).trim());
         const ending = lineEnding(contents, existingRegion?.start ?? end);
-        const block = `<!-- mdcomposer:${directive.kind}:start source="${encodeURI(target.file)}" sha256="${provenance}" -->${ending}${generatedLines(payload, ending)}${ending}<!-- mdcomposer:${directive.kind}:end -->`;
+        const block = `<!-- mdcomposer:${directive.kind}:start source="${encodeURI(remote.provenance(target.file))}" sha256="${provenance}" -->${ending}${generatedLines(payload, ending)}${ending}<!-- mdcomposer:${directive.kind}:end -->`;
         const content = wrap ? existingRegion ? block : ending + block : payload;
         const replacementStart = wrap ? existingRegion?.start ?? end : start;
         const replacementEnd = wrap ? existingRegion?.end ?? end : end;
@@ -379,7 +415,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
           if (!region.directive) throw new Error(`Public ${region.kind} region requires an adjacent matching directive.`);
           const marker = original.slice(region.start, original.indexOf('-->', region.start));
           const source = /\s+source="([^"]*)"/.exec(marker);
-          if (source && source[1] !== encodeURI(relativeTarget(root, file, region.directive.target).file)) {
+          if (source && source[1] !== encodeURI(remote.provenance(resolveImport(file, region.directive.target).file))) {
             throw new Error(`Public ${region.kind} source does not match its directive.`);
           }
         }
@@ -392,7 +428,12 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
     for (const file of files) {
       try {
         documents.set(file, prepare(file));
-      } catch (error) { plan.diagnostics.push(message('composition', file, error)); documents.set(file, load(file)); }
+      } catch (error) {
+        plan.diagnostics.push(error instanceof SourceError
+          ? { ...message('sources', error.file, error), line: error.line }
+          : message('composition', file, error));
+        documents.set(file, load(file));
+      }
     }
     if (plan.operations.includes('index')) {
       const directories = new Set<string>();
@@ -478,6 +519,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
     const outputTargets = options.outputDir ? Object.fromEntries([...destinations.keys()].map(file => [path.resolve(root, file), path.resolve(root, options.outputDir!, file)])) : undefined;
     for (const [file, contents] of destinations) {
       const destination = options.outputDir ? posix(path.join(options.outputDir, file)) : file;
+      if (sourceCache(destination)) throw new Error('Cannot write composition output to the source cache.');
       const absolute = safePath(root, destination);
       if (options.outputDir && inside(path.resolve(root, options.outputDir), path.resolve(root, file))) throw new Error('Output directory overlaps composition inputs.');
       const relocated = options.outputDir ? rebaseMarkdownLinks(contents, path.resolve(root, file), absolute, root, outputTargets) : contents;

@@ -12,6 +12,7 @@ owner: WorkLogiq
 The CLI requires an explicit `--root PATH` for document work. Select relative files, directories or globs with repeated `--input`; supported glob operators are `*`, `**` and `?`. `--config FILE` loads declarative JSON. Use `--help` for every supported option.
 
 - `compose`: include, embed, indexes/navigation and final validation.
+- `acquire`: fetch explicitly configured repository paths and pin them for offline composition. This command can use the network even with `--dry-run`.
 - `index`, `include`, `embed`: targeted generation followed by validation.
 - `lint links|metadata|all`: read-only diagnostics.
 - `metadata init`: add missing comment or YAML frontmatter metadata; existing metadata is retained.
@@ -19,7 +20,7 @@ The CLI requires an explicit `--root PATH` for document work. Select relative fi
 - `apply --plan FILE`: preflight and apply a reviewed plan. Optional `--root` must match its recorded root.
 - `export-skill --output DIR`: preflight and export a self-contained skill. Identical files are reused and differing files refuse before writes.
 
-`lintDocuments({root,inputs?,config?})` returns `{ok,diagnostics}`. `planCompose({root,inputs?,config?,outputDir?,operations?,targetMap?})` returns a JSON-serializable format-1 plan with `root`, source hashes, planned changes, operations and diagnostics. Operations are `include`, `embed`, `index` and `metadata`; default composition runs the first three. A planned change contains a relative `path`, `beforeHash` or null for a new file, and UTF-8 `content`. `applyChanges(plan)` refuses any error diagnostic or stale source/destination before writing. No function executes repository code or performs Git/network operations.
+`lintDocuments({root,inputs?,config?})` returns `{ok,diagnostics}`. `planCompose({root,inputs?,config?,outputDir?,operations?,targetMap?})` returns a JSON-serializable format-1 plan with `root`, source hashes, planned changes, operations and diagnostics. Operations are `include`, `embed`, `index` and `metadata`; default composition runs the first three. A planned change contains a relative `path`, `beforeHash` or null for a new file, and UTF-8 `content`. `applyChanges(plan)` refuses any error diagnostic or stale source/destination before writing. These operations run offline and never execute repository code or Git. Only explicit source acquisition can use the network.
 
 Diagnostic fields are `ruleId`, `severity`, `message`, and optional relative `path`, `line` and `column`. Library calls do not print or terminate the process. CLI exits are 0 success, 1 validation/refusal, 2 argument errors.
 
@@ -46,7 +47,7 @@ Consumers own lifecycle enums, filename kinds, acceptance, archive policy and ap
 
 ## Include and embed
 
-Select Markdown inside the explicit consumer root. [Cross-repository imports](https://github.com/worklogiq/mdcomposer/issues/7) are planned. The composer does not resolve Git revisions or fetch remote sources.
+Select Markdown inside the explicit consumer root. For cross-repository imports configure `sources` with a repository, ref and allowed paths per alias. Run `acquire --root . --config sources.json` explicitly before using `<!-- @embed(repo:alias/path.md#heading) -->`. The composer reads hash-verified local sources. Only explicit acquisition can contact GitHub.
 
 Directives occupy a standalone HTML-comment line outside code fences:
 
