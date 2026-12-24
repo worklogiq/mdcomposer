@@ -8,6 +8,8 @@ Portable Markdown composition and validation, extracted from MenuLogiq and maint
 
 ## How to run locally
 
+Base contributions and pull requests on `main`. The original `develop` branch remains for history. In an existing clean clone, run `git fetch origin`, `git remote set-head origin -a` and `git switch main`. If you already have a local main, check its upstream and use `git pull --ff-only origin main`. Keep local work on its own branch and merge main there before opening a PR.
+
 Use Node 24 LTS for development. The package declares Node >=20.19. CI selects Node majors 20, 22, 24 and 26 on Linux and Windows. Node 20 remains a compatibility target for existing consumers.
 
 ```sh
