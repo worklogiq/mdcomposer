@@ -38,9 +38,10 @@
     "dist/*.LEGAL.txt",
     "dist/*.d.ts",
     "dist/*.d.cts",
-    "skills/mdcomposer",
+    "skills/mdcomposer/SKILL.md",
+    "skills/mdcomposer/references/composition.guide.md",
     "docs/README.md",
-    "docs/public",
+    "docs/public/sources.guide.md",
     "README.md",
     "LICENSE"
   ],

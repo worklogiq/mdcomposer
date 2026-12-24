@@ -65,7 +65,7 @@ export const markdownFiles = (root: string, inputs?: string[], config: ComposerC
     for (const entry of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
       const absolute = path.join(directory, entry.name);
       const relative = posix(path.relative(root, absolute));
-      if (ignored.has(entry.name) || customIgnore.some(pattern => globMatch(relative, pattern) || globMatch(`${relative}/`, pattern))) continue;
+      if (ignored.has(entry.name) || entry.name.toLowerCase() === '.mdcomposer' || customIgnore.some(pattern => globMatch(relative, pattern) || globMatch(`${relative}/`, pattern))) continue;
       if (entry.isSymbolicLink()) throw new Error(`Symlink or junction is not allowed: ${relative}`);
       if (entry.isDirectory()) scan(absolute);
       else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) found.add(relative);
@@ -86,6 +86,7 @@ export const markdownFiles = (root: string, inputs?: string[], config: ComposerC
       else if (target.toLowerCase().endsWith('.md')) found.add(posix(path.relative(root, target)));
     }
   }
+  if ([...found].some(file => /(^|\/)\.mdcomposer\//i.test(file))) throw new Error('Source caches cannot be selected as authoring documents.');
   return [...found].sort();
 };
 
