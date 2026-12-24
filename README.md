@@ -8,7 +8,7 @@ Portable Markdown composition and validation, extracted from MenuLogiq and maint
 
 ## How to run locally
 
-Use Node 24 LTS for development. Published JavaScript also supports Node 20.19, 22, 24 and 26; Node 20 compatibility preserves existing consumers and is not a recommendation for new deployments.
+Use Node 24 LTS for development. The package declares Node >=20.19. The CI matrix covers Node 20.19, 22, 24 and 26; Node 20 compatibility preserves existing consumers and is not a recommendation for new deployments.
 
 ```sh
 npm ci
@@ -18,7 +18,17 @@ node dist/mdcomposer.cli.cjs lint --root /path/to/repository
 node dist/mdcomposer.cli.cjs compose --root /path/to/repository --input docs --audience public --dry-run
 ```
 
-After publication, install `@worklogiq/mdcomposer` as a development dependency and use `npx mdcomposer`. No postinstall hooks run. Generation plans and checks do not use the network, execute application code, or operate Git.
+## Install in a separate project
+
+[Registry qualification and publication](https://github.com/worklogiq/mdcomposer/issues/2) are pending. After the local checks pass, run `npm pack` and use the exact archive it reports. In a disposable consumer project run the following, substituting its absolute path.
+
+```sh
+npm install --save-dev /path/to/worklogiq-mdcomposer-0.1.1-platform.1.tgz
+npm exec --offline -- mdcomposer --help
+npm exec --offline -- mdcomposer lint --root . --input README.md
+```
+
+Select an existing Markdown file for the last command. If the executable is missing, check the local installation and the archive path. The standalone package works without Stavel. No postinstall hooks run. Generation plans and checks do not use the network, execute application code, or operate Git.
 
 ## Canonical documentation
 

@@ -46,6 +46,8 @@ Consumers own lifecycle enums, filename kinds, acceptance, archive policy and ap
 
 ## Include and embed
 
+Select Markdown inside the explicit consumer root. [Cross-repository imports](https://github.com/worklogiq/mdcomposer/issues/7) are planned. The composer does not resolve Git revisions or fetch remote sources.
+
 Directives occupy a standalone HTML-comment line outside code fences:
 
 ```md
