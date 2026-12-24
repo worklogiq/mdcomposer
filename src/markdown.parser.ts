@@ -51,6 +51,44 @@ export const headingMap = (contents: string, tree?: AstNode) => {
 export const headings = (contents: string, tree?: AstNode) => headingMap(contents, tree).map(({ text, ...heading }) => heading);
 export const headingSlugs = (contents: string, tree?: AstNode): Set<string> => new Set(headings(contents, tree).map(heading => heading.slug));
 
+// Generated payloads cannot supply the enclosing page's publication authority.
+export const authoredBlocks = (tree: AstNode): AstNode[] => {
+  let depth = 0;
+  return (tree.children ?? []).filter(node => {
+    const marker = node.type === 'html' && /^<!--\s*mdcomposer:(?:embed|include|toc|nav|index):(start|end)\b/.exec(node.value?.trim() ?? '');
+    if (!marker) return depth === 0;
+    depth = marker[1] === 'start' ? depth + 1 : Math.max(0, depth - 1);
+    return false;
+  });
+};
+
+const legacyStatusLines = (contents: string, nodes: AstNode[]): string[] => {
+  const raw = (node: AstNode) => contents.slice(node.position!.start.offset!, node.position!.end.offset!);
+  const status = nodes.findIndex(node => node.type === 'heading' && node.depth === 2 && /^##[ \t]+Status[ \t]*$/i.test(raw(node)));
+  if (status < 0) return [];
+  const lines: string[] = [];
+  for (const node of nodes.slice(status + 1)) {
+    if (node.type === 'thematicBreak' || (node.type === 'heading' && node.depth! <= 2)) break;
+    const paragraphs = node.type === 'list'
+      ? (node.children ?? []).filter(item => raw(item).startsWith('-')).map(item => item.children?.[0])
+      : [node];
+    for (const paragraph of paragraphs) {
+      if (paragraph?.type !== 'paragraph') continue;
+      // Keep the authored scalar, including Markdown punctuation, but require
+      // the key itself to begin in visible text, never code or a comment.
+      const visible = new Set<number>();
+      for (const child of paragraph.children ?? []) {
+        if (child.type !== 'text' || !child.position) continue;
+        for (let line = child.position.start.line; line <= child.position.end.line; line++) visible.add(line);
+      }
+      raw(paragraph).split(/\r?\n/).forEach((line, index) => {
+        if (visible.has(paragraph.position!.start.line + index)) lines.push(line);
+      });
+    }
+  }
+  return lines;
+};
+
 export const parseMetadata = (contents: string, tree?: AstNode): MetadataResult => {
   const normalized = contents.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const issues: string[] = [];
@@ -64,8 +102,8 @@ export const parseMetadata = (contents: string, tree?: AstNode): MetadataResult 
     else blocks.push(normalized.slice(4, end.index));
   }
   const marker = '<!-- mdcomposer:meta';
-  const comments: AstNode[] = [];
-  visit(tree ?? parseMarkdown(normalized), node => { if (node.type === 'html' && node.value?.trimStart().startsWith(marker)) comments.push(node); });
+  const nodes = authoredBlocks(tree ?? parseMarkdown(contents));
+  const comments = nodes.filter(node => node.type === 'html' && /^<!-- mdcomposer:meta(?:\s|-->|$)/.test(node.value?.trimStart() ?? ''));
   if (comments.length) {
     const comment = comments[0].value!;
     const start = comment.indexOf(marker);
@@ -76,11 +114,9 @@ export const parseMetadata = (contents: string, tree?: AstNode): MetadataResult 
     if (comments.length > 1) issues.push('Multiple mdcomposer metadata blocks are not allowed.');
   }
   if (!blocks.length) {
-    const status = /^##[ \t]+Status[ \t]*$/im.exec(normalized);
-    if (status) {
-      const lines = normalized.slice(status.index + status[0].length).split('\n');
-      const end = lines.findIndex(line => /^##\s|^---\s*$/.test(line));
-      const fields = lines.slice(0, end < 0 ? undefined : end).flatMap(line => {
+    const lines = legacyStatusLines(contents, nodes);
+    if (lines.length) {
+      const fields = lines.flatMap(line => {
         const match = /^\s*-?\s*([A-Za-z][A-Za-z0-9_-]*):\s*(.*?)\s*$/.exec(line);
         if (!match) return [];
         const inlineCode = /^(`+)([\s\S]*?)\1$/.exec(match[2]);
