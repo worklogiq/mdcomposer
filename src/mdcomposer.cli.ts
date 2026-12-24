@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import { bundleDocuments, readBundle } from './bundle.service.js';
 import path from 'node:path';
 import { applyChanges, lintDocuments, planCompose, validateMetadata } from './index.js';
 import { markdownFiles, safeRoot, safePath, sha256 } from './filesystem.util.js';
@@ -10,6 +11,8 @@ const help = `mdcomposer — portable Markdown tooling
 Usage: mdcomposer <command> --root PATH [options]
 
 Commands:
+  bundle                   Build public docs with --config FILE --out DIR.
+  verify-bundle            Verify a standalone bundle at --root DIR offline.
   compose                  Expand imports, generate indexes/navigation, validate.
   index                    Generate directory indexes and Home/Up navigation.
   include                  Expand whole-document @include directives.
@@ -120,6 +123,21 @@ const main = (): void => {
       const plan = JSON.parse(fs.readFileSync(values.plan, 'utf8')) as ComposePlan;
       if (values.root && path.resolve(values.root) !== plan.root) throw new Error('Plan root does not match --root.');
       if (dryRun) display(plan, json); else display(applyChanges(plan), json);
+      return;
+    }
+    if (command === 'bundle' || command === 'verify-bundle') {
+      if (!values.root || inputs.length || positional.length || Object.keys(values).some(key => !['root', ...(command === 'bundle' ? ['config', 'out'] : [])].includes(key))) {
+        throw new ArgumentError('Use bundle --root PATH --config FILE --out DIR or verify-bundle --root DIR.');
+      }
+      if (command === 'verify-bundle') {
+        display({ok: true, manifest: readBundle(values.root).manifest}, json);
+        return;
+      }
+      if (!values.config || !values.out) throw new ArgumentError('bundle requires --config FILE --out DIR.');
+      const root = safeRoot(values.root);
+      const config = JSON.parse(fs.readFileSync(safePath(root, values.config), 'utf8'));
+      const { manifest, changed } = bundleDocuments({ root, config, outputDir: values.out, dryRun });
+      display(dryRun ? { manifest, changes: changed } : { manifest, changed }, json);
       return;
     }
     if (!['compose', 'index', 'include', 'embed', 'lint', 'metadata', 'plan'].includes(command)) throw new ArgumentError(`Unknown command: ${command}`);
