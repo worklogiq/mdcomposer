@@ -23,6 +23,27 @@ const cache = '.mdcomposer/sources/up/' + first + '/';
 const source = { provider: 'fixture', repository: 'org/docs', ref: 'branch:main', paths: ['docs/a.md'] };
 const options = (root, sources, fixture) => ({ root, sources, adapters: { fixture } });
 
+test('named remote passage is available offline in the CLI and planner', async t => {
+  const root = temporary(t);
+  const sources = { up: source };
+  applyChanges(await planAcquisition(options(root, sources, {
+    async resolve() { return first; },
+    async read() { return Buffer.from('Outside\n\n<!-- @excerpt(part) -->\n## Renamed\nInside\n<!-- @endexcerpt -->\n'); }
+  })));
+  write(root, 'sources.json', JSON.stringify({sources}));
+  write(root, 'page.md', '# Page\n\n<!-- @embed(repo:up/docs/a.md#excerpt:part) -->\n');
+  const opts = { root, config: {sources}, inputs: ['page.md'], operations: ['embed'] };
+  const preview = planCompose(opts);
+  assert.deepEqual(preview.diagnostics, []);
+  const result = spawnSync(process.execPath, [cli,'embed','--root',root,'--config','sources.json','--input','page.md'], {encoding:'utf8'});
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const page = read(root, 'page.md');
+  assert.equal(page, preview.changes[0].content);
+  assert.match(page,/## Renamed\nInside/);
+  assert.doesNotMatch(page,/Outside|@endexcerpt/);
+  assert.deepEqual(planCompose(opts).changes, []);
+});
+
 test('separate producer, reproducible offline composition, refresh, stale preflight and relocation', async t => {
   const producer = temporary(t);
   const root = temporary(t);
