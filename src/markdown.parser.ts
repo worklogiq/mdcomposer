@@ -15,8 +15,17 @@ export interface AstNode {
   children?: AstNode[];
   position?: { start: { offset?: number; line: number; column: number }; end: { offset?: number; line: number; column: number } };
 }
+export const frontmatterLength = (contents: string): number =>
+  /^(?:\uFEFF)?---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(contents)?.[0].length ?? 0;
+
+// YAML's closing --- would otherwise turn metadata into a setext heading.
+// Keep offsets and lines identical in the AST and concrete destination tokens.
+const markdownBody = (contents: string): string => {
+  const length = frontmatterLength(contents);
+  return length ? contents.slice(0, length).replace(/[^\r\n\uFEFF]/g, ' ') + contents.slice(length) : contents;
+};
 export const parseMarkdown = (contents: string): AstNode => {
-  const tree = fromMarkdown(contents) as unknown as AstNode;
+  const tree = fromMarkdown(markdownBody(contents)) as unknown as AstNode;
   if (contents.startsWith('\uFEFF')) visit(tree, node => {
     if (node.position?.start.offset !== undefined) node.position.start.offset += 1;
     if (node.position?.end.offset !== undefined) node.position.end.offset += 1;
@@ -29,14 +38,17 @@ export const visit = (node: AstNode, callback: (node: AstNode) => void): void =>
 };
 export const nodeText = (node: AstNode): string => node.value ?? (node.children ?? []).map(nodeText).join('');
 
-export const headings = (contents: string, tree?: AstNode): { slug: string; depth: number; start: number; end: number }[] => {
+export const headingMap = (contents: string, tree?: AstNode) => {
   const slugger = new GithubSlugger();
-  const result: { slug: string; depth: number; start: number; end: number }[] = [];
+  const result: { text: string; slug: string; depth: number; start: number; end: number }[] = [];
   visit(tree ?? parseMarkdown(contents), node => {
-    if (node.type === 'heading' && node.position) result.push({ slug: slugger.slug(nodeText(node)), depth: node.depth!, start: node.position.start.offset!, end: node.position.end.offset! });
+    if (node.type !== 'heading' || !node.position) return;
+    const text = nodeText(node);
+    result.push({ text, slug: slugger.slug(text), depth: node.depth!, start: node.position.start.offset!, end: node.position.end.offset! });
   });
   return result;
 };
+export const headings = (contents: string, tree?: AstNode) => headingMap(contents, tree).map(({ text, ...heading }) => heading);
 export const headingSlugs = (contents: string, tree?: AstNode): Set<string> => new Set(headings(contents, tree).map(heading => heading.slug));
 
 export const parseMetadata = (contents: string, tree?: AstNode): MetadataResult => {
@@ -144,7 +156,7 @@ export const splitLink = (url: string): { pathname: string; fragment: string; qu
 export const decodePath = (value: string): string => { try { return decodeURIComponent(value); } catch { return value; } };
 
 const destinationRanges = (contents: string): { start: number; end: number }[] => {
-  const events = postprocess(parse().document().write(preprocess()(contents, undefined, true)));
+  const events = postprocess(parse().document().write(preprocess()(markdownBody(contents), undefined, true)));
   const offset = contents.startsWith('\uFEFF') ? 1 : 0;
   return events.flatMap(([event, token]) => event === 'enter' && ['resourceDestinationString', 'definitionDestinationString'].includes(token.type) && token.start.offset !== undefined && token.end.offset !== undefined ? [{ start: token.start.offset + offset, end: token.end.offset + offset }] : []);
 };
