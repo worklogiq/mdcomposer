@@ -1,8 +1,9 @@
 name: Markdown tooling checks
 on:
   pull_request:
+    branches-ignore: [develop]
   push:
-    branches: [develop]
+    branches: [main]
 permissions:
   contents: read
 jobs:
