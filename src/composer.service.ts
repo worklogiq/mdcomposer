@@ -1,13 +1,14 @@
+import { ExcerptError, readExcerpts, selectPassage, trimBlankLines } from './excerpt.parser.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'yaml';
 import type { ComposeOptions, ComposePlan, ComposerConfig, ComposerOptions, Diagnostic, ImportRegionInspection, LintResult } from './composer.types.js';
 import { globMatch, inside, markdownFiles, posix, safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { decodePath, externalLink, extractMarkdownLinks, headings, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
+import { decodePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
 import type { AstNode } from './markdown.parser.js';
 import type { MetadataResult } from './composer.types.js';
 
-const message = (ruleId: string, file: string, error: unknown): Diagnostic => ({ ruleId, severity: 'error', path: file, message: error instanceof Error ? error.message : String(error) });
+const message = (ruleId: string, file: string, error: unknown): Diagnostic => ({ ruleId, severity: 'error', path: file, ...(error instanceof ExcerptError ? { path: error.path, line: error.line } : {}), message: error instanceof Error ? error.message : String(error) });
 const audienceOf = (contents: string, config: ComposerConfig): string => String(parseMetadata(contents).data.audience ?? config.defaultAudience ?? 'internal');
 const hasPublicMarker = (contents: string): boolean => {
   let found = false;
@@ -109,8 +110,12 @@ const stripMachineContent = (contents: string): string => {
   const frontmatter = /^(?:\uFEFF)?---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(contents);
   if (frontmatter) ranges.push({ start: 0, end: frontmatter[0].length, kind: 'frontmatter' });
   let output = contents;
-  for (const region of ranges.sort((a, b) => b.start - a.start)) output = output.slice(0, region.start) + output.slice(region.end);
-  return output.trim();
+  for (const region of ranges.sort((a, b) => b.start - a.start)) {
+    // Undo the two generated separators when stripping a page's navigation.
+    const start = region.kind === 'nav' && contents.slice(region.start - 2, region.start) === '\n\n' ? region.start - 2 : region.start;
+    output = output.slice(0, start) + output.slice(region.end);
+  }
+  return trimBlankLines(output);
 };
 
 const relativeTarget = (root: string, source: string, destination: string, validatePath = true): { file: string; fragment: string } => {
@@ -293,25 +298,26 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
     }
     const configuredRoots = config.roots?.length ? config.roots : ['.'];
     const ownerRoot = (file: string): string => configuredRoots.filter(candidate => inside(safePath(root, candidate), safePath(root, file))).sort((a, b) => b.length - a.length)[0] ?? '.';
-    const expand = (file: string, stack: string[], wrap: boolean, section?: string): string => {
+    const expand = (file: string, stack: string[], wrap: boolean, section?: string, callerLine = 1): string => {
       if (stack.includes(file)) throw new Error(`Import cycle: ${[...stack, file].join(' -> ')}`);
       if (stack.length >= (config.maxDepth ?? 32)) throw new Error(`Import depth exceeds ${config.maxDepth ?? 32}.`);
       const original = wrap ? load(file) : normalize(load(file));
       const inheritedRegions = wrap ? managedRegions(original, ['include', 'embed']) : [];
-      let contents = wrap ? original : stripImportPayloads(original);
-      if (!wrap) contents = stripMachineContent(contents);
-      if (section) {
-        const entries = headings(contents);
-        const index = entries.findIndex(entry => entry.slug === section);
-        if (index < 0) throw new Error(`Missing heading fragment: ${file}#${section}`);
-        const next = entries.slice(index + 1).find(entry => entry.depth <= entries[index].depth);
-        const selected = contents.slice(entries[index].start, next?.start ?? contents.length).trimEnd();
-        const definitions: string[] = [];
-        visit(parseMarkdown(contents), node => { if (node.type === 'definition' && node.position) {
-          const raw = contents.slice(node.position.start.offset!, node.position.end.offset!);
-          if (!selected.includes(raw)) definitions.push(raw);
-        } });
-        contents = selected + (definitions.length ? `\n\n${definitions.join('\n')}` : '');
+      const hasExcerpts = /@(?:end)?excerpt\b/.test(original);
+      if (hasExcerpts) readExcerpts(original, file, managedRegions(original, ['include', 'embed', 'nav', 'index']));
+      let contents = original;
+      if (!wrap) {
+        contents = stripMachineContent(stripImportPayloads(original));
+        const declarations = hasExcerpts ? readExcerpts(contents, file, []) : undefined;
+        if (section?.startsWith('excerpt:')) {
+          const name = section.slice('excerpt:'.length);
+          const range = declarations?.excerpts.get(name);
+          if (!range) throw new ExcerptError(stack.at(-1)!, callerLine, 'Missing excerpt: ' + file + '#' + section);
+          contents = selectPassage(contents, file, section, range);
+        } else {
+          for (const boundary of declarations?.boundaries.reverse() ?? []) contents = contents.slice(0, boundary.start) + contents.slice(boundary.end);
+          contents = section ? selectPassage(contents, file, section) : trimBlankLines(contents);
+        }
       }
       const replacements: { start: number; end: number; content: string }[] = [];
       let expandedBytes = Buffer.byteLength(contents, 'utf8');
@@ -335,7 +341,7 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
             if (!hasPublicMarker(source)) throw new Error(`Public cross-root import requires <!-- @public -->: ${destination}`);
           }
         }
-        const payload = rebaseImportedMarkdownLinks(expand(target.file, [...stack, file], false, target.fragment || undefined), path.resolve(root, target.file), path.resolve(root, file), root, wrap ? absoluteTargets : undefined).trim();
+        const payload = rebaseImportedMarkdownLinks(expand(target.file, [...stack, file], false, target.fragment || undefined, node.position!.start.line), path.resolve(root, target.file), path.resolve(root, file), root, wrap ? absoluteTargets : undefined);
         const provenance = sha256(stripMachineContent(stripImportPayloads(normalize(source))));
         const existingRegion = inheritedRegions.find(region => region.kind === directive.kind && region.start >= end && !contents.slice(end, region.start).trim());
         const ending = lineEnding(contents, existingRegion?.start ?? end);
@@ -441,7 +447,9 @@ export const planCompose = (options: ComposeOptions): ComposePlan => {
           const block = `<!-- mdcomposer:nav:start -->\n[Home](${relativeHome ? `${relativeHome}/` : './'}index.md) | [Up](./index.md)\n<!-- mdcomposer:nav:end -->`;
           if (regions.length) documents.set(file, contents.slice(0, regions[0].start) + generatedLines(block, lineEnding(contents, regions[0].start)) + contents.slice(regions[0].end));
           else {
-            const heading = parseMarkdown(contents).children?.find(node => node.type === 'heading');
+            const imports = managedRegions(contents, ['include', 'embed']);
+            const heading = parseMarkdown(contents).children?.find(node => node.type === 'heading' &&
+              !imports.some(region => region.start <= node.position!.start.offset! && node.position!.start.offset! < region.end));
             const end = heading?.position?.end.offset ?? (contents.startsWith('\uFEFF') ? 1 : 0);
             const ending = lineEnding(contents, end);
             documents.set(file, contents.slice(0, end) + (heading ? ending + ending : '') + generatedLines(block, ending) + (heading ? '' : ending + ending) + contents.slice(end));
