@@ -7,7 +7,7 @@ import { frontmatterLength, parseMarkdown, parseMetadata } from './markdown.pars
 import type { BundleManifest, BundleOptions } from './bundle.types.js';
 import type { ComposerConfig } from './composer.types.js';
 
-export { readBundle, resolveBundleLink } from './bundle-reader.service.js';
+export { readBundle } from './bundle-reader.service.js';
 export { writeDistribution } from './distribution.util.js';
 
 const checkOptions = (value: object, allowed: string[]) => {

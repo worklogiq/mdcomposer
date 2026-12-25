@@ -154,7 +154,12 @@ export const validateMetadata = (contents: string, requiredFields: string[] = []
 const referenceId = (identifier: string): string => identifier.toLowerCase().replace(/\s+/g, ' ');
 export const extractMarkdownLinks = (contents: string, tree = parseMarkdown(contents)): MarkdownLink[] => {
   const definitions = new Map<string, string>();
-  visit(tree, node => { if (node.type === 'definition') definitions.set(referenceId(node.identifier!), node.url!); });
+  visit(tree, node => {
+    if (node.type !== 'definition') return;
+    const id = referenceId(node.identifier!);
+    // A later definition cannot change the first destination used by Markdown.
+    if (!definitions.has(id)) definitions.set(id, node.url!);
+  });
   const result: MarkdownLink[] = [];
   visit(tree, node => {
     if (!node.position) return;
@@ -163,7 +168,7 @@ export const extractMarkdownLinks = (contents: string, tree = parseMarkdown(cont
     if (node.type === 'linkReference' || node.type === 'imageReference') {
       const id = referenceId(node.identifier!);
       const destination = definitions.get(id);
-      result.push({ destination: destination ?? '', kind: 'reference', ...position, ...(destination === undefined ? { unresolvedReference: id } : {}) });
+      result.push({ destination: destination ?? '', kind: 'reference', referenceKind: node.type === 'imageReference' ? 'image' : 'link', ...position, ...(destination === undefined ? { unresolvedReference: id } : {}) });
     }
     if (node.type === 'text') {
       const raw = contents.slice(position.start, position.end);
@@ -175,7 +180,7 @@ export const extractMarkdownLinks = (contents: string, tree = parseMarkdown(cont
         if (definitions.has(id)) continue;
         const start = position.start + match.index!;
         const preceding = contents.slice(0, start).split('\n');
-        result.push({ destination: '', kind: 'reference', line: preceding.length, column: preceding.at(-1)!.length + 1, start, end: start + match[0].length, unresolvedReference: id });
+        result.push({ destination: '', kind: 'reference', referenceKind: match[0].startsWith('!') ? 'image' : 'link', line: preceding.length, column: preceding.at(-1)!.length + 1, start, end: start + match[0].length, unresolvedReference: id });
       }
     }
   });
@@ -210,7 +215,7 @@ const rebaseMarkdownReferences = (contents: string, sourceFile: string, destinat
     return encodeURI(relative).replace(/[()]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`) + parts.query + (parts.fragment ? `#${parts.fragment}` : '');
   };
   for (const link of extractMarkdownLinks(contents, tree)) {
-    if (link.kind === 'reference' || externalLink(link.destination)) continue;
+    if (!link.destination || link.kind === 'reference' || externalLink(link.destination)) continue;
     const range = ranges.filter(candidate => candidate.start >= link.start && candidate.end <= link.end).at(-1);
     if (!range) continue;
     changes.push({ start: range.start, end: range.end, value: rebaseDestination(link.destination, targets) });

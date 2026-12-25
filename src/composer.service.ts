@@ -5,10 +5,11 @@ import path from 'node:path';
 import { stringify } from 'yaml';
 import type { ComposeOptions, ComposePlan, ComposerConfig, ComposerOptions, Diagnostic, ImportRegionInspection, LintResult } from './composer.types.js';
 import { globMatch, inside, markdownFiles, posix, safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { authoredBlocks, decodePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
+import { authoredBlocks, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
 import type { AstNode } from './markdown.parser.js';
 import type { MetadataResult } from './composer.types.js';
-import { offlineSources, sourceCache } from './sources.service.js';
+import { localTargets, relativeTarget, sourceCache } from './link-target.service.js';
+import { offlineSources } from './sources.service.js';
 
 class SourceError extends Error {
   constructor(readonly file: string, readonly line: number, error: unknown) {
@@ -124,17 +125,6 @@ const stripMachineContent = (contents: string): string => {
   return trimBlankLines(output);
 };
 
-const relativeTarget = (root: string, source: string, destination: string, validatePath = true): { file: string; fragment: string } => {
-  const parts = splitLink(destination);
-  if (externalLink(destination)) throw new Error(`External imports are not allowed: ${destination}`);
-  const pathname = decodePath(parts.pathname);
-  const absolute = pathname.startsWith('/') ? path.resolve(root, `.${pathname}`) : pathname ? path.resolve(root, path.dirname(source), pathname) : path.resolve(root, source);
-  if (!inside(root, absolute)) throw new Error(`Reference leaves repository root: ${destination}`);
-  const file = posix(path.relative(root, absolute)) || '.';
-  if (validatePath) safePath(root, file);
-  return { file, fragment: decodePath(parts.fragment) };
-};
-
 const readVirtual = (root: string, documents: Map<string, string>, file: string): string | undefined => {
   if (documents.has(file)) return documents.get(file);
   const absolute = safePath(root, file);
@@ -146,12 +136,7 @@ const lintVirtual = (root: string, documents: Map<string, string>, files: string
   const diagnostics: Diagnostic[] = [];
   const analyses = new Map<string, { contents: string; tree: AstNode; metadata: MetadataResult; slugs?: Set<string> }>();
   const contentCache = new Map(documents);
-  const pathCache = new Map<string, string>();
-  const targetCache = new Map<string, { file: string; directoryOnly: boolean }>();
-  const checkedPath = (file: string): string => {
-    if (!pathCache.has(file)) pathCache.set(file, safePath(root, file));
-    return pathCache.get(file)!;
-  };
+  const resolve = localTargets(root, documents);
   const readDocument = (file: string): string => {
     if (!contentCache.has(file)) contentCache.set(file, (readSource ? readSource(file) : readVirtual(root, documents, file))!);
     return contentCache.get(file)!;
@@ -165,31 +150,6 @@ const lintVirtual = (root: string, documents: Map<string, string>, files: string
     return result;
   };
   const documentAudience = (analysis: ReturnType<typeof analyze>): string => String(analysis.metadata.data.audience ?? config.defaultAudience ?? 'internal');
-  const resolveTarget = (file: string): { file: string; directoryOnly: boolean } => {
-    if (targetCache.has(file)) return targetCache.get(file)!;
-    let targetFile = file;
-    let absolute = checkedPath(targetFile);
-    if (fs.existsSync(absolute) && fs.statSync(absolute).isDirectory()) {
-      const document = ['index.md', 'README.md'].map(name => posix(path.normalize(`${targetFile}/${name}`)).replace(/^\.\//, '')).find(candidate => {
-        const resolved = checkedPath(candidate);
-        return documents.has(candidate) || (fs.existsSync(resolved) && fs.statSync(resolved).isFile());
-      });
-      if (!document) {
-        const result = { file, directoryOnly: true }; targetCache.set(file, result); return result;
-      }
-      targetFile = document;
-      absolute = checkedPath(targetFile);
-    }
-    if (!documents.has(targetFile) && !fs.existsSync(absolute) && !path.extname(targetFile)) {
-      const markdown = `${targetFile}.md`;
-      if (documents.has(markdown) || fs.existsSync(checkedPath(markdown))) targetFile = markdown;
-      absolute = checkedPath(targetFile);
-    }
-    if (!documents.has(targetFile) && !fs.existsSync(absolute)) throw new Error(`Missing local target: ${file}`);
-    const result = { file: targetFile, directoryOnly: false };
-    targetCache.set(file, result);
-    return result;
-  };
   for (const file of files) {
     const contents = documents.get(file)!;
     const sourceAnalysis = analyze(file, contents);
@@ -203,19 +163,10 @@ const lintVirtual = (root: string, documents: Map<string, string>, files: string
     });
     for (const link of extractMarkdownLinks(contents, sourceAnalysis.tree)) {
       if (link.unresolvedReference) { diagnostics.push({ ...message('links', file, `Reference has no definition: ${link.unresolvedReference}`), line: link.line, column: link.column }); continue; }
-      if (!link.destination || externalLink(link.destination)) continue;
       try {
-        const target = relativeTarget(root, file, link.destination, false);
-        const resolved = resolveTarget(target.file);
-        if (resolved.directoryOnly) {
-          if (target.fragment) throw new Error(`Cannot validate heading fragment in a directory without index.md or README.md: ${link.destination}`);
-          continue;
-        }
-        const targetFile = resolved.file;
-        if (sourceCache(targetFile) && documentAudience(sourceAnalysis) === (config.publicAudience ?? 'public')) {
-          throw new Error('Public links cannot target the source cache. Map this reference to a reviewed local file: ' + link.destination);
-        }
-        if (targetFile.toLowerCase().endsWith('.md')) {
+        const target = resolve(file, link, documentAudience(sourceAnalysis) === (config.publicAudience ?? 'public'));
+        if (target.kind === 'document') {
+          const targetFile = target.file;
           const targetContents = readDocument(targetFile);
           const targetAnalysis = analyze(targetFile, targetContents);
           if (target.fragment) targetAnalysis.slugs ??= headingSlugs(targetContents, targetAnalysis.tree);
