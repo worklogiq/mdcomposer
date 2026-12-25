@@ -1,3 +1,4 @@
+import { authorControl } from './control.parser.js';
 import { headings, parseMarkdown, visit } from './markdown.parser.js';
 
 type Range = { start: number; end: number };
@@ -13,20 +14,19 @@ export const readExcerpts = (contents: string, file: string, generated: Range[])
   let open: { name: string; start: number; line: number } | undefined;
   for (const node of parseMarkdown(contents).children ?? []) {
     if (node.type !== 'html' || !node.position) continue;
-    const value = node.value?.trim() ?? '';
-    if (!/^<!--\s*@(?:excerpt|endexcerpt)\b/.test(value)) continue;
+    const control = authorControl(node);
+    if (control?.kind !== 'excerpt' && control?.kind !== 'endexcerpt' && control?.kind !== 'invalid-excerpt') continue;
     const { line, offset } = node.position.start;
     if (generated.some(region => region.start <= offset! && offset! < region.end)) continue;
     const start = contents.lastIndexOf('\n', offset! - 1) + 1;
     const newline = contents.indexOf('\n', node.position.end.offset!);
     const end = newline < 0 ? contents.length : newline;
-    const match = /^<!--[ \t]*@excerpt\(([a-zA-Z][a-zA-Z0-9_.-]*)\)[ \t]*-->$/.exec(value);
-    if (match) {
-      const name = match[1];
+    if (control.kind === 'excerpt') {
+      const { name } = control;
       if (open) throw new ExcerptError(file, line, 'Nested excerpts are not allowed. Close ' + open.name + ' first.');
       if (excerpts.has(name)) throw new ExcerptError(file, line, 'Duplicate excerpt: ' + name);
       open = { name, start: end, line };
-    } else if (/^<!--[ \t]*@endexcerpt[ \t]*-->$/.test(value)) {
+    } else if (control.kind === 'endexcerpt') {
       if (!open) throw new ExcerptError(file, line, 'Unexpected @endexcerpt without @excerpt.');
       excerpts.set(open.name, { start: open.start, end: start });
       open = undefined;
