@@ -25,7 +25,7 @@ node dist/mdcomposer.cli.cjs compose --root /path/to/repository --input docs --a
 [Registry qualification and publication](https://github.com/worklogiq/mdcomposer/issues/2) are pending. After the local checks pass, run `npm pack` and use the exact archive it reports. In a disposable consumer project run the following, substituting its absolute path.
 
 ```sh
-npm install --save-dev /path/to/worklogiq-mdcomposer-0.1.1-platform.1.tgz
+npm install --save-dev /path/to/worklogiq-mdcomposer-0.2.0.tgz
 npm exec --offline -- mdcomposer --help
 npm exec --offline -- mdcomposer lint --root . --input README.md
 ```
@@ -37,6 +37,7 @@ Select an existing Markdown file for the last command. If the executable is miss
 Start with the [public documentation](docs/public/index.md) for a walkthrough and publication options.
 
 - [Composition and configuration](docs/public/composition.guide.md)
+- [Proposed 0.2.0 release notes](docs/public/changelog.overview.md)
 - [Preparing a distributable document](docs/public/composition.guide.md#prepare-a-distributable-document)
 - [Extraction provenance and verification boundaries](https://github.com/worklogiq/mdcomposer/blob/main/docs/internal/dev/mdcomposer-provenance.overview.md)
 - [Agent skill](skills/mdcomposer/SKILL.md)

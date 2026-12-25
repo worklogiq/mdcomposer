@@ -57,3 +57,4 @@ Change the sentence in `install.md` and rerun the embed command. The quick start
 - [Pin shared passages](sources.guide.md) and work offline.
 - [Build a portable release](bundles.guide.md) from approved documents and assets.
 - [Transform links](destinations.guide.md) for static paths or publisher-assigned IDs.
+- [Review candidate changes and compatibility](changelog.overview.md).

@@ -42,7 +42,7 @@ Run Stavel inspect, lint, status, work list and check against this repository's 
 
 ## Non-goals, status and next action
 
-Local qualification is repeatable. Final version selection, permission verification, publication and registry checks remain open. This story covers release preparation and related evidence. Registry publication and any Stavel package release require separate authorization.
+The selected candidate is 0.2.0. Review the [proposed release notes](../../public/changelog.overview.md). Preserve the vendored 0.1.1-platform.1 input. Permission verification, publication and registry checks remain open. Registry publication and any Stavel package release require separate authorization.
 
 [Owning Stavel TASK](tasks/task-qualify-mdcomposer-for-a-public-npm-release-2096e9ac6bfa.recon.md).
 

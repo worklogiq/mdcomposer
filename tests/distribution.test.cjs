@@ -103,7 +103,7 @@ const inspected=api.inspectImportRegions(output);assert.deepEqual(inspected.diag
   };
   const exported=path.join(consumer,'portable-skill');
   invoke('export-skill','--output',exported);
-  for (const guide of ['index.md','composition.guide.md','sources.guide.md','bundles.guide.md','destinations.guide.md']) {
+  for (const guide of ['index.md','composition.guide.md','sources.guide.md','bundles.guide.md','destinations.guide.md','changelog.overview.md']) {
     assert.equal(fs.readFileSync(path.join(exported,'references',guide),'utf8'),fs.readFileSync(path.join(installedRoot,'docs/public',guide),'utf8'));
   }
   invoke('lint','--root',exported);
