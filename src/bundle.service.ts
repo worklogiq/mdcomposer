@@ -48,7 +48,7 @@ const publicText = (name: string, contents: string): string => {
 };
 
 export const bundleDocuments = ({root, config, outputDir, dryRun}: BundleOptions): { manifest: BundleManifest; changed: string[] } => {
-  checkOptions(config, ['product', 'version', 'revision', 'source', 'documents', 'entry', 'assets', 'contexts', 'toc', 'sources']);
+  checkOptions(config, ['product', 'version', 'revision', 'source', 'documents', 'entry', 'assets', 'contexts', 'toc', 'sources', 'maxImports', 'maxImportBytes']);
   if (config.assets !== undefined && !Array.isArray(config.assets)) throw new Error('Expected an assets array.');
   const declared = new Set<string>();
   for (const item of config.assets ?? []) {
@@ -68,7 +68,10 @@ export const bundleDocuments = ({root, config, outputDir, dryRun}: BundleOptions
     const file = safePath(source, name);
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error('Missing public document: ' + name);
   }
-  const composition: ComposerConfig = { audience: 'public', toc: config.toc, sources: config.sources };
+  const composition: ComposerConfig = {
+    audience: 'public', toc: config.toc, sources: config.sources,
+    maxImports: config.maxImports, maxImportBytes: config.maxImportBytes
+  };
   const plan = planWithinRoot({ root: source, inputs: config.documents, config: composition }, config.source ?? 'docs/public');
   if (plan.diagnostics.some(item => item.severity === 'error')) {
     throw new Error(plan.diagnostics.map(d => [d.path, d.line, d.column].filter(Boolean).join(':') + ' ' + d.message).join('\n'));
