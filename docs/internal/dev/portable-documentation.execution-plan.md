@@ -1,5 +1,7 @@
 # Portable documentation delivery
 
+The [architecture retrospective](portable-documentation-architecture.overview.md) records the integrated behavior, reader compatibility and proposed publication gates. The sequence below preserves the original delivery decisions.
+
 The GitHub stories supply acceptance criteria. This plan selects direct design to implementation with independent contract review, followed by review of the actual changes. Keep each PR usable on its own. Run the repository checks and maintained links, Stavel lint and targeted refusal tests at each step. Check automatic CI before merge. A failed slice leaves the previous version usable. Revert by PR if needed, preserving ancestry.
 
 1. [Integration](https://github.com/worklogiq/mdcomposer/issues/13). The initial push already targeted develop. No separate main history or documented reason for that choice was found. Start main at the reconciliation merge, keep develop, check default checkout, PR targeting and CI. Preserve historical references.
