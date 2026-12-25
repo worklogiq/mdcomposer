@@ -1,3 +1,4 @@
+import { readCompositionDirective } from './control.parser.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -52,7 +53,7 @@ const describe = (file: string, bytes: Buffer): BundleDocument => {
       toc = { start, end: node.position.end.offset! };
       start = undefined;
     }
-    if (/^<!--\s*@(include|embed)\b/.test(comment ?? '')) throw new Error('Unresolved import in ' + file + ':' + node.position.start.line);
+    if (readCompositionDirective(text, node)?.standalone) throw new Error('Unresolved import in ' + file + ':' + node.position.start.line);
   }
   if (start !== undefined) throw new Error('Unclosed bundle TOC: ' + file);
   const outline = headingMap(text, tree).map(({ depth, slug, text }) => ({ depth, slug, text }));
