@@ -4,7 +4,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { checkDirectory, checkInventory, portablePath } from './distribution.util.js';
 import { safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { externalLink, extractMarkdownLinks, headingMap, parseMarkdown, splitLink } from './markdown.parser.js';
+import { bundleTarget, markdownAsset, type LinkUse } from './link-target.service.js';
+import { extractMarkdownLinks, headingMap, parseMarkdown, splitLink } from './markdown.parser.js';
 import type { BundleConfig, BundleDocument, BundleManifest } from './bundle.types.js';
 
 const label = (value: string, name: string): string => {
@@ -15,24 +16,6 @@ const label = (value: string, name: string): string => {
 const ordered = <T>(values: Record<string, T> = {}): [string, T][] => {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Expected bundle mapping.');
   return Object.keys(values).sort().map(key => [label(key, 'mapping key'), values[key]]);
-};
-
-export const resolveBundleLink = (source: string, destination: string, paths: Set<string>): string | undefined => {
-  if (/[\x00-\x1f\\]|^\s/.test(destination)) throw new Error('Unsafe URL: ' + destination);
-  if (externalLink(destination)) {
-    if (/^(?:https?:\/\/|mailto:|tel:|\/\/)/i.test(destination)) return;
-    throw new Error('Unsafe or unsupported URL: ' + destination);
-  }
-  const pathname = decodeURIComponent(splitLink(destination).pathname);
-  if (!pathname) return source;
-  if (pathname.startsWith('/') || pathname.includes('\\')) throw new Error('Expected a relative bundle link: ' + destination);
-  const file = path.posix.join(path.posix.dirname(source), pathname);
-  const choices = [file, path.posix.join(file, 'index.md'), path.posix.join(file, 'README.md')];
-  if (!path.posix.extname(file)) choices.push(file + '.md');
-  const found = choices.filter(candidate => paths.has(candidate));
-  if (!found.length) throw new Error('Excluded or undeclared bundle target: ' + destination);
-  if (found.length > 1) throw new Error('Ambiguous bundle target: ' + destination);
-  return found[0];
 };
 
 const describe = (file: string, bytes: Buffer): BundleDocument => {
@@ -72,7 +55,7 @@ export const createManifest = (config: BundleConfig, load: (file: string) => Buf
   const ids = new Set<string>(names);
   const assetPaths: string[] = [];
   const asset = (file: string) => {
-    if (/\.(?:md|mdx|markdown|mdown|mkdn|mkd)$/i.test(portablePath(file))) throw new Error('Cannot publish Markdown as an asset: ' + file);
+    if (markdownAsset(portablePath(file))) throw new Error('Cannot publish Markdown as an asset: ' + file);
     assetPaths.push(file);
     return { path: file, sha256: sha256(load(file)) };
   };
@@ -85,26 +68,26 @@ export const createManifest = (config: BundleConfig, load: (file: string) => Buf
   const paths = new Set([...names, ...assetPaths]);
   const documents = names.map(name => describe(name, load(name)));
   const entries = new Map(documents.map(doc => [doc.id, doc]));
-  const validate = (file: string, destination: string) => {
-    const target = resolveBundleLink(file, destination, paths);
-    const fragment = splitLink(destination).fragment;
-    if (target && fragment && entries.has(target) && !entries.get(target)!.headings.some(item => item.slug === decodeURIComponent(fragment))) {
-      throw new Error('Missing bundle heading: ' + destination);
+  const validate = (file: string, link: LinkUse) => {
+    const target = bundleTarget(file, link, paths);
+    if (target.kind === 'external') return;
+    if (target.kind === 'document' && target.fragment && !entries.get(target.file)!.headings.some(item => item.slug === target.fragment)) {
+      throw new Error('Missing bundle heading: ' + link.destination);
     }
-    return target;
+    return target.file;
   };
   for (const name of names) {
     for (const link of extractMarkdownLinks(load(name).toString('utf8'))) {
       try {
         if (link.unresolvedReference) throw new Error('Missing definition: ' + link.unresolvedReference);
-        validate(name, link.destination);
+        validate(name, link);
       } catch (error) {
         throw new Error(name + ':' + link.line + ':' + link.column + ' ' + (error as Error).message);
       }
     }
   }
   const contexts = Object.fromEntries(ordered(config.contexts).map(([key, destination]) => {
-    const target = validate('index.md', label(destination, 'context'));
+    const target = validate('index.md', { kind: 'link', destination: label(destination, 'context') });
     if (!target || !entries.has(target) || !splitLink(destination).pathname) throw new Error('Invalid bundle context: ' + key);
     return [key, destination];
   }));

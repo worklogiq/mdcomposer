@@ -116,7 +116,6 @@ export const planAcquisition = async (options: AcquisitionOptions): Promise<Comp
 };
 
 interface Origin { alias: string; path: string }
-export const sourceCache = (file: string) => /(^|[\\/])\.mdcomposer([\\/]|$)/i.test(file);
 
 export const offlineSources = (plan: ComposePlan, sources: AcquisitionOptions['sources'] = {}) => {
   const origins = new Map<string, Origin>();
