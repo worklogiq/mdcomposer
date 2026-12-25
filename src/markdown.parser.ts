@@ -1,4 +1,5 @@
 import type { SourceTrace } from './source-trace.util.js';
+import { authorControl, generatedMarker, readCompositionDirective } from './control.parser.js';
 import path from 'node:path';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { parse, postprocess, preprocess } from 'micromark';
@@ -56,9 +57,9 @@ export const headingSlugs = (contents: string, tree?: AstNode): Set<string> => n
 export const authoredBlocks = (tree: AstNode): AstNode[] => {
   let depth = 0;
   return (tree.children ?? []).filter(node => {
-    const marker = node.type === 'html' && /^<!--\s*mdcomposer:(?:embed|include|toc|nav|index):(start|end)\b/.exec(node.value?.trim() ?? '');
+    const marker = node.type === 'html' && generatedMarker(node.value?.trim() ?? '');
     if (!marker) return depth === 0;
-    depth = marker[1] === 'start' ? depth + 1 : Math.max(0, depth - 1);
+    depth = marker[2] === 'start' ? depth + 1 : Math.max(0, depth - 1);
     return false;
   });
 };
@@ -104,7 +105,10 @@ export const parseMetadata = (contents: string, tree?: AstNode): MetadataResult 
   }
   const marker = '<!-- mdcomposer:meta';
   const nodes = authoredBlocks(tree ?? parseMarkdown(contents));
-  const comments = nodes.filter(node => node.type === 'html' && /^<!-- mdcomposer:meta(?:\s|-->|$)/.test(node.value?.trimStart() ?? ''));
+  const comments = nodes.filter(node => {
+    const kind = authorControl(node)?.kind;
+    return kind === 'metadata' || kind === 'incomplete-metadata';
+  });
   if (comments.length) {
     const comment = comments[0].value!;
     const start = comment.indexOf(marker);
@@ -217,20 +221,10 @@ export const rebaseMarkdownReferences = (contents: string, sourceFile: string, d
     changes.push({ start: range.start, end: range.end, value: trace ? trace.at(link.start, () => rebaseDestination(link.destination, targets)) : rebaseDestination(link.destination, targets) });
   }
   visit(tree, node => {
-    if (node.type !== 'html' || !node.position) return;
-    const directive = /^<!--\s*@(include|embed)\(([^)]+)\)\s*-->$/.exec(node.value?.trim() ?? '');
-    if (!directive) return;
-    const nodeStart = node.position.start.offset!;
-    const nodeEnd = node.position.end.offset!;
-    const lineStart = contents.lastIndexOf('\n', nodeStart - 1) + 1;
-    const lineEnd = contents.indexOf('\n', nodeEnd);
-    if (contents.slice(lineStart, nodeStart).trim() || contents.slice(nodeEnd, lineEnd < 0 ? contents.length : lineEnd).trim()) return;
-    const destination = directive[2].trim();
+    const directive = readCompositionDirective(contents, node);
+    if (!directive?.standalone) return;
+    const { target: destination, argumentStart: start } = directive;
     if (!destination || externalLink(destination)) return;
-    const raw = contents.slice(nodeStart, nodeEnd);
-    const argumentStart = raw.indexOf(`@${directive[1]}(`) + directive[1].length + 2;
-    const leadingSpace = directive[2].length - directive[2].trimStart().length;
-    const start = nodeStart + argumentStart + leadingSpace;
     changes.push({ start, end: start + destination.length, value: rebaseDestination(destination, mapDirectiveTargets ? targets : undefined) });
   });
   let output = contents;
