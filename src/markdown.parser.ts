@@ -208,10 +208,12 @@ const rebaseMarkdownReferences = (contents: string, sourceFile: string, destinat
   const ranges = destinationRanges(contents);
   const rebaseDestination = (destination: string, mapping: Record<string, string> | undefined): string => {
     const parts = splitLink(destination);
-    const originalTarget = parts.pathname.startsWith('/') && root ? path.resolve(root, `.${decodePath(parts.pathname)}`) : parts.pathname ? path.resolve(path.dirname(sourceFile), decodePath(parts.pathname)) : sourceFile;
+    const pathname = decodePath(parts.pathname);
+    const originalTarget = parts.pathname.startsWith('/') && root ? path.resolve(root, `.${pathname}`) : parts.pathname ? path.resolve(path.dirname(sourceFile), pathname) : sourceFile;
     const target = mapping?.[originalTarget] ?? originalTarget;
     let relative = posix(path.relative(path.dirname(destinationFile), target));
     if (!relative.startsWith('.')) relative = `./${relative}`;
+    if (pathname.endsWith('/') && !relative.endsWith('/')) relative += '/';
     return encodeURI(relative).replace(/[()]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`) + parts.query + (parts.fragment ? `#${parts.fragment}` : '');
   };
   for (const link of extractMarkdownLinks(contents, tree)) {
