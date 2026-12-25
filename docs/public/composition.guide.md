@@ -24,7 +24,7 @@ The CLI requires an explicit `--root PATH` for document work. Select relative fi
 
 `lintDocuments({root,inputs?,config?})` returns `{ok,diagnostics}`. `planCompose({root,inputs?,config?,outputDir?,operations?,targetMap?})` returns a JSON-serializable format-1 plan with `root`, source hashes, planned changes, operations and diagnostics. Operations are `include`, `embed`, `index` and `metadata`; default composition runs the first three. A planned change contains a relative `path`, `beforeHash` or null for a new file, and UTF-8 `content`. `applyChanges(plan)` refuses any error diagnostic or stale source/destination before writing. These operations run offline and never execute repository code or Git. Only explicit source acquisition can use the network.
 
-Diagnostic fields are `ruleId`, `severity`, `message`, and optional relative `path`, `line` and `column`. Library calls do not print or terminate the process. CLI exits are 0 success, 1 validation/refusal, 2 argument errors.
+Diagnostic fields are `ruleId`, `severity`, `message`, and optional `path`, `line`, `column` and [`inclusionChain`](#diagnose-composition-failures). Library calls do not print or terminate the process. CLI exits are 0 success, 1 validation/refusal, 2 argument errors.
 
 ## Configuration
 
@@ -104,6 +104,14 @@ Run `mdcomposer embed --root . --input README.md --dry-run --json`, then omit `-
 Use standalone top-level comments with up to three spaces of indentation. Names start with an ASCII letter and may continue with ASCII letters, digits, dots, underscores or hyphens. Names are case sensitive and unique per file. Missing, malformed, unmatched, nested and overlapping declarations fail composition. A missing name fails at the import. Code examples and inline prose do not declare excerpts. A heading named Prerequisites remains available through `#prerequisites`.
 
 Boundary comments remain in the authored source and are omitted from imports. Outer blank lines are removed. Body indentation is retained. Heading and named selections carry referenced definitions even when declared outside the selection. The same file-level cycle checks, audience checks, link relocation and source hashing apply. Declaring an excerpt grants no publishing rights.
+
+## Diagnose composition failures
+
+Use `--json` to inspect diagnostics. When available, `path`, `line` and `column` locate the original input (one-based lines and UTF-16 columns). An optional `inclusionChain` lists callers from the outermost document inward. Bundle planning errors expose `diagnostics` on the thrown error. Destination link errors can expose `location` in the verified bundle Markdown. Schema 1 omits private authoring paths and source maps.
+
+Close code fences and raw HTML blocks within imported passages. A block that consumes the generated closing marker can conceal the following prose. Preview checks the projected boundaries even with navigation and outlines disabled. Correct the source before refreshing. Put each control in a standalone top-level comment. For example, `<!-- @public-note --> Keep this introduction.` remains ordinary content.
+
+Give links and images nonempty destinations. Reference definitions retain the role of each use. An ordinary local link may point to an existing directory. A heading fragment needs a Markdown target such as its index or README. A portable link must resolve unambiguously inside the inventory. Use explicit filenames to avoid ambiguous shortcuts. A local image in a release needs a declared non-Markdown asset or variant. The reader owns media type checks. Keep public links out of the acquisition cache.
 
 ## Select passages and link to headings
 
