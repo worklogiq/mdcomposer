@@ -27,5 +27,6 @@ const body = article.toc ? text.slice(0, article.toc.start) + text.slice(article
 console.log(JSON.stringify({
   product: manifest.product, version: manifest.version,
   topics: manifest.navigation.map(node => manifest.documents.find(doc => doc.id === node.id).title),
-  title: article.title, outline: article.headings, body
+  title: article.title, headings: article.headings, body,
+  outline: article.toc ? text.slice(article.toc.start, article.toc.end) : null
 }));

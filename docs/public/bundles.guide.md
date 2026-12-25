@@ -108,7 +108,15 @@ The directory contains `manifest.json`, UTF-8 Markdown and declared asset bytes.
 | `assets` | Logical ID, default path and SHA-256 plus a variant dictionary of path and SHA-256 records |
 | `contexts` | Optional consumer keys mapped to validated bundle-relative pages and fragments |
 
-IDs survive navigation reordering. Renaming a file changes its ID. Use the published heading slugs for deep links. Renaming headings or changing duplicate order can change slugs. A generated page outline supplies `document.toc` with UTF-16 offsets. To present the outline separately, render `markdown.slice(0, toc.start) + markdown.slice(toc.end)` and build the outline from the heading records. Apply offsets to original text before any rewriting.
+The npm version identifies the tool. Composition plans use `format: 1` for local edits. Portable releases use `schemaVersion: 1` independently of both. The manifest version identifies your content. Keep verified releases unchanged. The strict reader checks the inventory, file hashes, links, heading metadata, navigation and spans against the actual documents. A future schema, unexpected fields, malformed records, missing files, inconsistent IDs or different bytes require investigation. Preserve the original artifact and a compatible reader when upgrading.
+
+IDs survive navigation reordering. Renaming a file changes its ID. Use the ordered final heading records for anchors. Check that the renderer produces the same heading count, depths and text before attaching slugs. Scope DOM IDs and fragment links together when multiple articles share a view. Readers requiring nonempty or more restrictive IDs should reject incompatible pages during ingestion. Keep application routing, asset selection and access rules in the host.
+
+### Present the selected outline once
+
+Render the complete Markdown once, or move the generated outline into a separate view. When `document.toc` exists, take `markdown.slice(toc.start, toc.end)` as the selected outline, including its marker comments. Render `markdown.slice(0, toc.start) + markdown.slice(toc.end)` as the body. For a custom list, parse only the selected links and nesting in the slice. The full heading inventory includes titles, exclusions and out-of-range headings. An absent span supplies no automatic outline.
+
+Offsets count UTF-16 code units from zero, start inclusive and end exclusive. Decode the verified UTF-8 bytes without normalizing newlines or Unicode. Slice before any edits. Destination transforms rewrite links in place, including outline links. Render that transformed Markdown directly or locate its markers again with a Markdown parser. Original offsets may no longer apply.
 
 ## Release and recover
 

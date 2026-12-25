@@ -68,7 +68,7 @@ test('bundle previews, composes, verifies and supports an independent offline re
   const reader = () => run(offline, '../reader.cjs', 'guides/topic.md');
   const page = JSON.parse(reader().stdout);
   assert.equal(page.title, 'Topic');
-  assert.deepEqual(page.outline.map(item => item.slug), ['topic', 'café', 'café-1']);
+  assert.deepEqual(page.headings.map(item => item.slug), ['topic', 'café', 'café-1']);
   assert.ok(page.topics.includes('Start'));
   fs.writeFileSync(path.join(offline, 'view.png'), 'tampered');
   assert.throws(() => readBundle(offline), /mismatch/);

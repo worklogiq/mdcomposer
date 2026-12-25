@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "product": "atlas",
+  "version": "2025.1",
+  "revision": "edition-one",
+  "entry": "index.md",
+  "documents": [{
+    "id": "index.md",
+    "path": "index.md",
+    "title": "Atlas",
+    "sha256": "af044634bb124405b31a98b407dcd0c0bc9a44ad05c9ce61610d71d9b7ae7016",
+    "headings": [
+      {"depth": 1, "slug": "atlas", "text": "Atlas"},
+      {"depth": 2, "slug": "café", "text": "Café"},
+      {"depth": 2, "slug": "café-1", "text": "Café"},
+      {"depth": 3, "slug": "details", "text": "Details"}
+    ],
+    "toc": {"start": 25, "end": 100}
+  }],
+  "assets": [{
+    "id": "notes", "path": "notes.txt", "variants": {},
+    "sha256": "5cab9c26c0dc82b3c67940598021d791e43148167ea4e1c35cd6556edc23809f"
+  }],
+  "navigation": [{"id": "index.md", "parent": null}],
+  "contexts": {"second": "index.md#café-1"}
+}
