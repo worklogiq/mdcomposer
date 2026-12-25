@@ -1,6 +1,6 @@
 import type { ComposerConfig } from './composer.types.js';
 
-export interface BundleConfig extends Pick<ComposerConfig, 'toc' | 'sources'> {
+export interface BundleConfig extends Pick<ComposerConfig, 'toc' | 'sources' | 'maxImports' | 'maxImportBytes'> {
   product: string;
   version: string;
   revision: string;

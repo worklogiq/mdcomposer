@@ -39,11 +39,15 @@ Diagnostic fields are `ruleId`, `severity`, `message`, and optional relative `pa
   "publicAudience": "public",
   "publication": {"requirePublicMarkerForCrossRoot": true},
   "maxDepth": 32,
+  "maxImports": 4096,
+  "maxImportBytes": 67108864,
   "maxExpansionBytes": 10485760
 }
 ```
 
 Roots and output directories are relative to the consumer root. Defaults are root `.`, no required metadata fields, audience `all`, missing audience `internal`, comment metadata, depth 32 and 10 MiB expanded Markdown per destination. `.git`, `node_modules`, `dist` and `coverage` are ignored. No global configuration or installation-relative project root is used.
+
+The plan shares a budget of 4,096 import visits and 64 MiB of imported input across all selected documents. Each include or embed counts the full UTF-8 source before section selection, even on reuse. Top-level inputs do not count as imports. Both limits accept nonnegative safe integers. Zero disables nonempty work under that limit. The bundle command accepts the same two settings. If a plan exceeds a limit, reduce repeated expansion, select smaller input groups or review the budget before increasing it. Depth and per-expansion size checks still apply.
 
 Consumers own lifecycle enums, filename kinds, acceptance, archive policy and application-specific layout. A required field check only establishes its presence. Missing values that cannot be inferred remain diagnostics; metadata initialization never marks documents accepted. Legacy `## Status` fields are readable when no canonical comment/frontmatter metadata exists.
 
