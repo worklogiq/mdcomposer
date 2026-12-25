@@ -1,4 +1,5 @@
-﻿import type { ComposerConfig, PageOutline } from './composer.types.js';
+﻿import { authorControl } from './control.parser.js';
+import type { ComposerConfig, PageOutline } from './composer.types.js';
 import { extractMarkdownLinks, frontmatterLength, headingMap, parseMarkdown, parseMetadata } from './markdown.parser.js';
 
 interface Region { kind: string; start: number; end: number }
@@ -13,11 +14,12 @@ export const pageHeader = (contents: string, regions: Region[] = [], tree = pars
     const start = node.position.start.offset!;
     if (start < end) continue;
     const nav = regions.find(region => region.kind === 'nav' && region.start === start);
+    const control = authorControl(node);
     if (nav) end = nav.end;
     else if (node.type === 'heading' && node.depth === 1 && title === undefined) {
       title = start;
       end = node.position.end.offset!;
-    } else if (node.type === 'html' && /^<!--\s*(?:mdcomposer:meta\b|@public\b)/.test(node.value ?? '')) {
+    } else if (control?.kind === 'metadata' || control?.kind === 'public') {
       end = node.position.end.offset!;
     } else break;
   }

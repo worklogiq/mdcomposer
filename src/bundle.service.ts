@@ -1,3 +1,4 @@
+import { authorControl } from './control.parser.js';
 import fs from 'node:fs';
 import { createManifest } from './bundle-reader.service.js';
 import { inspectImportRegions, planWithinRoot } from './composer.service.js';
@@ -32,7 +33,8 @@ const publicText = (name: string, contents: string): string => {
       { start: contents.lastIndexOf('<!--', region.end), end: region.end });
   }
   for (const node of tree.children ?? []) {
-    if (node.type === 'html' && node.position && /^<!--\s*(?:mdcomposer:meta|@(?:end)?excerpt|@public)\b/.test(node.value ?? '')) {
+    const kind = authorControl(node)?.kind;
+    if (node.position && (kind === 'metadata' || kind === 'public' || kind === 'excerpt' || kind === 'endexcerpt')) {
       ranges.push({ start: node.position.start.offset!, end: node.position.end.offset! });
     }
   }
