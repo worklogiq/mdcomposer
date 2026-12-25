@@ -1,4 +1,6 @@
-import { readBundle, resolveBundleLink, writeDistribution } from './bundle.service.js';
+import { LocatedError } from './source-trace.util.js';
+import { bundleTarget } from './link-target.service.js';
+import { readBundle, writeDistribution } from './bundle.service.js';
 import { inside, safePath, safeRoot } from './filesystem.util.js';
 import { destinationRanges, extractMarkdownLinks, splitLink } from './markdown.parser.js';
 
@@ -92,19 +94,19 @@ export const transformBundle = ({ root, inputDir, outputDir, config, dryRun }: T
     for (const link of extractMarkdownLinks(text)) {
       if (link.kind === 'reference') continue; // Only its definition owns a destination token.
       try {
-        const target = resolveBundleLink(path, link.destination, paths);
-        if (!target) continue;
+        const resolved = bundleTarget(path, link, paths);
+        if (resolved.kind === 'external') continue;
+        const { file: target, fragment: slug } = resolved;
         const { query, fragment } = splitLink(link.destination);
-        const slug = decodeURIComponent(fragment);
         const hash = fragment ? '#' + encode(anchors.get(target + '#' + slug) ?? slug) : '';
         const suffix = query.replace(/[()<>\s\\]/g, encode).replace(/&/g, '&amp;') + hash;
         const to = routeFor(target) + suffix;
         const range = ranges.filter(r => r.start >= link.start && r.end <= link.end).at(-1);
-        if (!range || !link.destination) throw new Error('Expected a nonempty destination');
+        if (!range) throw new Error('Expected a nonempty destination');
         edits.push({ ...range, to });
         rewrites.push({ path, line: link.line, column: link.column, from: link.destination, to });
       } catch (error) {
-        throw new Error(path + ':' + link.line + ':' + link.column + ' (' + config.kind + ') ' + link.destination + ' ' + (error as Error).message);
+        throw new LocatedError({ path, line: link.line, column: link.column }, path + ':' + link.line + ':' + link.column + ' (' + config.kind + ') ' + link.destination + ' ' + (error as Error).message, 'refusal');
       }
     }
     let result = text;

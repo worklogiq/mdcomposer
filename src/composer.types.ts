@@ -5,6 +5,8 @@ export interface Diagnostic {
   path?: string;
   line?: number;
   column?: number;
+  /** Import sites from the outermost document to the immediate caller. */
+  inclusionChain?: { path: string; line: number; column: number }[];
 }
 export interface RepositorySource {
   repository: string;
@@ -83,6 +85,7 @@ export interface MetadataResult {
 export interface MarkdownLink {
   destination: string;
   kind: 'link' | 'image' | 'definition' | 'reference';
+  referenceKind?: 'link' | 'image';
   line: number;
   column: number;
   start: number;

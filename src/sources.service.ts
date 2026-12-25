@@ -1,3 +1,4 @@
+import type { SourceTrace } from './source-trace.util.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AcquisitionOptions, ComposePlan, RepositorySource } from './composer.types.js';
@@ -115,7 +116,6 @@ export const planAcquisition = async (options: AcquisitionOptions): Promise<Comp
 };
 
 interface Origin { alias: string; path: string }
-export const sourceCache = (file: string) => /(^|[\\/])\.mdcomposer([\\/]|$)/i.test(file);
 
 export const offlineSources = (plan: ComposePlan, sources: AcquisitionOptions['sources'] = {}) => {
   const origins = new Map<string, Origin>();
@@ -148,25 +148,27 @@ export const offlineSources = (plan: ComposePlan, sources: AcquisitionOptions['s
     const selected = match ? decodeURIComponent(match[2]) : relative(origin!, decodeURIComponent(pathname));
     return { file: resolve(alias, selected), fragment: decodePath(fragment) };
   };
-  const links = (file: string, content: string) => {
+  const links = (file: string, content: string, trace: SourceTrace) => {
     const origin = origins.get(file);
     if (!origin) return;
     const mapping: Record<string, string> = {};
     const links = sources[origin.alias].links ?? {};
     for (const link of extractMarkdownLinks(content)) {
       if (!link.destination || link.kind === 'reference') continue;
-      if (externalLink(link.destination)) {
-        if (!/^(https?:\/\/|mailto:)/i.test(link.destination)) throw new Error('Unsafe remote link at ' + file + ':' + link.line);
-        continue;
-      }
-      const pathname = decodeURIComponent(splitLink(link.destination).pathname);
-      const selected = relative(origin, pathname);
-      if (Object.hasOwn(links, selected)) {
-        const absolute = safePath(plan.root, links[selected]);
-        if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) throw new Error('Missing mapped file: ' + links[selected]);
-        plan.sources[links[selected]] = sha256(fs.readFileSync(absolute));
-        mapping[path.resolve(plan.root, path.dirname(file), pathname || path.basename(file))] = absolute;
-      } else resolve(origin.alias, selected);
+      trace.at(link.start, () => {
+        if (externalLink(link.destination)) {
+          if (!/^(https?:\/\/|mailto:)/i.test(link.destination)) throw new Error('Unsafe remote link');
+          return;
+        }
+        const pathname = decodeURIComponent(splitLink(link.destination).pathname);
+        const selected = relative(origin, pathname);
+        if (Object.hasOwn(links, selected)) {
+          const absolute = safePath(plan.root, links[selected]);
+          if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) throw new Error('Missing mapped file: ' + links[selected]);
+          plan.sources[links[selected]] = sha256(fs.readFileSync(absolute));
+          mapping[path.resolve(plan.root, path.dirname(file), pathname || path.basename(file))] = absolute;
+        } else resolve(origin.alias, selected);
+      }, 'sources');
     }
     return mapping;
   };

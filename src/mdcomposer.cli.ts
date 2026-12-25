@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { CompositionError, LocatedError } from './source-trace.util.js';
 import { transformBundle } from './destination.service.js';
 import fs from 'node:fs';
 import { bundleDocuments, readBundle } from './bundle.service.js';
@@ -104,7 +105,11 @@ const exportSkill = (output: string, dryRun: boolean): ComposePlan => {
 const display = (value: unknown, json: boolean): void => {
   if (json) { console.log(JSON.stringify(value, null, 2)); return; }
   const result = value as { diagnostics?: Diagnostic[]; changes?: unknown[]; ok?: boolean; changed?: string[] };
-  for (const diagnostic of result.diagnostics ?? []) console.log(`${diagnostic.severity.toUpperCase()} ${diagnostic.path ?? ''}${diagnostic.line ? `:${diagnostic.line}` : ''} [${diagnostic.ruleId}] ${diagnostic.message}`);
+  for (const diagnostic of result.diagnostics ?? []) {
+    const position = [diagnostic.path, diagnostic.line, diagnostic.column].filter(value => value !== undefined).join(':');
+    console.log(diagnostic.severity.toUpperCase() + ' ' + position + ' [' + diagnostic.ruleId + '] ' + diagnostic.message);
+    for (const site of diagnostic.inclusionChain ?? []) console.log('  included from ' + [site.path, site.line, site.column].join(':'));
+  }
   console.log(result.changes ? `${result.changes.length} planned file change(s).` : result.changed ? `${result.changed.length} file(s) changed.` : result.ok ? 'Markdown checks passed.' : 'Markdown checks failed.');
 };
 
@@ -197,7 +202,7 @@ const main = async (): Promise<void> => {
     else display({ ...applyChanges(plan), diagnostics: plan.diagnostics }, json);
     if (plan.diagnostics.some(diagnostic => diagnostic.severity === 'error')) process.exitCode = 1;
   } catch (error) {
-    if (json) console.log(JSON.stringify({ ok: false, diagnostics: [{ ruleId: error instanceof ArgumentError ? 'arguments' : 'refusal', severity: 'error', message: (error as Error).message }] }, null, 2));
+    if (json) console.log(JSON.stringify({ ok: false, diagnostics: error instanceof CompositionError ? error.diagnostics : [{ ruleId: error instanceof ArgumentError ? 'arguments' : 'refusal', severity: 'error', ...(error instanceof LocatedError ? error.location : {}), message: (error as Error).message }] }, null, 2));
     else console.error((error as Error).message);
     process.exitCode = error instanceof ArgumentError ? 2 : 1;
   }

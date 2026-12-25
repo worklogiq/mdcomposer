@@ -1,3 +1,4 @@
+import { CompositionError } from './source-trace.util.js';
 import { authorControl } from './control.parser.js';
 import fs from 'node:fs';
 import { createManifest } from './bundle-reader.service.js';
@@ -8,7 +9,7 @@ import { frontmatterLength, parseMarkdown, parseMetadata } from './markdown.pars
 import type { BundleManifest, BundleOptions } from './bundle.types.js';
 import type { ComposerConfig } from './composer.types.js';
 
-export { readBundle, resolveBundleLink } from './bundle-reader.service.js';
+export { readBundle } from './bundle-reader.service.js';
 export { writeDistribution } from './distribution.util.js';
 
 const checkOptions = (value: object, allowed: string[]) => {
@@ -74,7 +75,7 @@ export const bundleDocuments = ({root, config, outputDir, dryRun}: BundleOptions
   };
   const plan = planWithinRoot({ root: source, inputs: config.documents, config: composition }, config.source ?? 'docs/public');
   if (plan.diagnostics.some(item => item.severity === 'error')) {
-    throw new Error(plan.diagnostics.map(d => [d.path, d.line, d.column].filter(Boolean).join(':') + ' ' + d.message).join('\n'));
+    throw new CompositionError(plan.diagnostics);
   }
   const documents = [...config.documents];
   for (const file of Object.keys(plan.sources)) {
