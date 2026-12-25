@@ -1,3 +1,4 @@
+import type { SourceTrace } from './source-trace.util.js';
 import { authorControl, generatedMarker, readCompositionDirective } from './control.parser.js';
 import path from 'node:path';
 import { fromMarkdown } from 'mdast-util-from-markdown';
@@ -206,7 +207,7 @@ export const destinationRanges = (contents: string): { start: number; end: numbe
   return events.flatMap(([event, token]) => event === 'enter' && ['resourceDestinationString', 'definitionDestinationString'].includes(token.type) && token.start.offset !== undefined && token.end.offset !== undefined ? [{ start: token.start.offset + offset, end: token.end.offset + offset }] : []);
 };
 
-const rebaseMarkdownReferences = (contents: string, sourceFile: string, destinationFile: string, root: string | undefined, targets: Record<string, string> | undefined, mapDirectiveTargets: boolean): string => {
+export const rebaseMarkdownReferences = (contents: string, sourceFile: string, destinationFile: string, root: string | undefined, targets: Record<string, string> | undefined, mapDirectiveTargets: boolean, trace?: SourceTrace): string => {
   const changes: { start: number; end: number; value: string }[] = [];
   const tree = parseMarkdown(contents);
   const ranges = destinationRanges(contents);
@@ -224,20 +225,20 @@ const rebaseMarkdownReferences = (contents: string, sourceFile: string, destinat
     if (!link.destination || link.kind === 'reference' || externalLink(link.destination)) continue;
     const range = ranges.filter(candidate => candidate.start >= link.start && candidate.end <= link.end).at(-1);
     if (!range) continue;
-    changes.push({ start: range.start, end: range.end, value: rebaseDestination(link.destination, targets) });
+    changes.push({ start: range.start, end: range.end, value: trace ? trace.at(link.start, () => rebaseDestination(link.destination, targets)) : rebaseDestination(link.destination, targets) });
   }
   visit(tree, node => {
     const directive = readCompositionDirective(contents, node);
     if (!directive?.standalone) return;
     const { target: destination, argumentStart: start } = directive;
     if (!destination || externalLink(destination)) return;
-    changes.push({ start, end: start + destination.length, value: rebaseDestination(destination, mapDirectiveTargets ? targets : undefined) });
+    const rebase = () => rebaseDestination(destination, mapDirectiveTargets ? targets : undefined);
+    changes.push({ start, end: start + destination.length, value: trace ? trace.at(directive.start, rebase) : rebase() });
   });
   let output = contents;
+  trace?.edit(changes.map(({ start, end, value }) => ({ start, end, length: value.length })));
   for (const change of changes.sort((a, b) => b.start - a.start)) output = output.slice(0, change.start) + change.value + output.slice(change.end);
   return output;
 };
 
 export const rebaseMarkdownLinks = (contents: string, sourceFile: string, destinationFile: string, root?: string, targets?: Record<string, string>): string => rebaseMarkdownReferences(contents, sourceFile, destinationFile, root, targets, true);
-
-export const rebaseImportedMarkdownLinks = (contents: string, sourceFile: string, destinationFile: string, root: string, targets: Record<string, string> | undefined): string => rebaseMarkdownReferences(contents, sourceFile, destinationFile, root, targets, false);

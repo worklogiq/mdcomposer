@@ -1,3 +1,4 @@
+import { LocatedError } from './source-trace.util.js';
 import { readCompositionDirective } from './control.parser.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,7 +83,7 @@ export const createManifest = (config: BundleConfig, load: (file: string) => Buf
         if (link.unresolvedReference) throw new Error('Missing definition: ' + link.unresolvedReference);
         validate(name, link);
       } catch (error) {
-        throw new Error(name + ':' + link.line + ':' + link.column + ' ' + (error as Error).message);
+        throw new LocatedError({ path: name, line: link.line, column: link.column }, name + ':' + link.line + ':' + link.column + ' ' + (error as Error).message, 'refusal');
       }
     }
   }
