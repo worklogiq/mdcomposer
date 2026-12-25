@@ -2,10 +2,13 @@
 
 <!-- mdcomposer:meta
 title: Platform composition contract delivery
-state: active
-audience: public
+kind: execution-plan
+state: complete
+audience: internal
 owner: WorkLogiq
 -->
+
+This record preserves the completed delivery sequence and its original handoffs. The [composition design](../product/capabilities/composition/composition.design.md) owns current behavior. The [release guide](release.guide.md) covers package checks.
 
 ## Accepted scope and provenance
 
@@ -55,7 +58,7 @@ The coordinator additionally selected optional association with the nearest prec
 
 Final M1.1 author verification on Windows/Node 20.19.6: `npm run check` passed TypeScript validation and all 60 tests, with zero skips. The offline-installed packed consumer exercised exact region digests and directive association. Maintained Markdown lint and `git diff --check` passed. Fresh independent review, successor-artifact selection/pinning and Linux matrix qualification remain pending; these checks do not claim Stavel adoption/update safety is implemented.
 
-## Current integrated checkpoint — December 8, 2026
+## Integrated checkpoint — December 8, 2026
 
 The earlier M1.1 author handoff above is historical. Implementation and fresh independent source review are qualified: all 60 cases passed on Windows and all 60 passed on Linux, with zero skips. The December 8 resume audit compared all 23 maintained files against the retained Linux input snapshot and found exact byte matches. A bounded fresh packed review also passed authored BOM and mixed CRLF/LF preservation on insertion and refresh, canonical target mapping with unselected import retention, exact region inspection and whole-plan stale-source refusal. These checks reuse the completed matrices; they do not replace semantic policy or product acceptance.
 

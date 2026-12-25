@@ -1,6 +1,111 @@
 {
   "schemaVersion": 1,
   "workflow": {
+    "amendments": [
+      {
+        "id": "omit-native-story",
+        "collection": "artifacts",
+        "target": "artifact.story",
+        "action": "omit",
+        "baseVersion": 1,
+        "reason": "External tracker terminology does not create a native work artifact.",
+        "source": "user:mdcomposer-engineering-foundation"
+      },
+      {
+        "id": "local-design",
+        "collection": "artifacts",
+        "target": "artifact.design",
+        "action": "replace",
+        "baseVersion": 1,
+        "reason": "Use the repository template for public TypeScript tooling.",
+        "source": "user:mdcomposer-engineering-foundation",
+        "value": {
+          "family": "design",
+          "id": "artifact.design",
+          "kind": "design",
+          "requiredFacts": [
+            "title",
+            "owner"
+          ],
+          "sections": [
+            "section.design.contract-and-context",
+            "section.design.data-flow-and-responsibilities",
+            "section.design.required-mechanisms-and-alternatives",
+            "section.design.compatibility-and-operation",
+            "section.design.verification-and-slices"
+          ],
+          "surfaces": [
+            "any"
+          ],
+          "template": "docs/internal/templates/design/design.template.md",
+          "title": "Design",
+          "version": 1,
+          "templateSource": "repository"
+        }
+      },
+      {
+        "id": "local-product",
+        "collection": "artifacts",
+        "target": "artifact.product",
+        "action": "replace",
+        "baseVersion": 1,
+        "reason": "Use the repository template for public TypeScript tooling.",
+        "source": "user:mdcomposer-engineering-foundation",
+        "value": {
+          "family": "product",
+          "id": "artifact.product",
+          "kind": "product",
+          "requiredFacts": [
+            "title",
+            "owner"
+          ],
+          "sections": [
+            "section.product.problem-and-outcome",
+            "section.product.scope-and-non-goals",
+            "section.product.existing-fit",
+            "section.product.success-and-uncertainty"
+          ],
+          "surfaces": [
+            "any"
+          ],
+          "template": "docs/internal/templates/design/product.template.md",
+          "title": "Product",
+          "version": 1,
+          "templateSource": "repository"
+        }
+      },
+      {
+        "id": "local-execution-plan",
+        "collection": "artifacts",
+        "target": "artifact.execution-plan",
+        "action": "replace",
+        "baseVersion": 1,
+        "reason": "Use the repository template for public TypeScript tooling.",
+        "source": "user:mdcomposer-engineering-foundation",
+        "value": {
+          "family": "execution",
+          "id": "artifact.execution-plan",
+          "kind": "execution-plan",
+          "requiredFacts": [
+            "title",
+            "owner"
+          ],
+          "sections": [
+            "section.execution-plan.accepted-inputs-and-outcome",
+            "section.execution-plan.slices",
+            "section.execution-plan.cross-cutting-changes",
+            "section.execution-plan.closure-and-handoff"
+          ],
+          "surfaces": [
+            "any"
+          ],
+          "template": "docs/internal/templates/execution/execution-plan.template.md",
+          "title": "Execution plan",
+          "version": 1,
+          "templateSource": "repository"
+        }
+      }
+    ],
     "work": {
       "backend": "markdown",
       "participation": "on-demand",
