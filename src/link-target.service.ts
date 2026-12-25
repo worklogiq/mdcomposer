@@ -11,15 +11,17 @@ type Target = { kind: 'external' } | {
   fragment: string;
 };
 
-export const relativeTarget = (root: string, source: string, destination: string, validatePath = true): { file: string; fragment: string } => {
+export const relativeTarget = (root: string, source: string, destination: string, validatePath = true) => {
   const parts = splitLink(destination);
   if (externalLink(destination)) throw new Error(`External imports are not allowed: ${destination}`);
   const pathname = decodePath(parts.pathname);
   const absolute = pathname.startsWith('/') ? path.resolve(root, `.${pathname}`) : pathname ? path.resolve(root, path.dirname(source), pathname) : path.resolve(root, source);
   if (!inside(root, absolute)) throw new Error(`Reference leaves repository root: ${destination}`);
   const file = posix(path.relative(root, absolute)) || '.';
+  const directoryOnly = pathname.endsWith('/');
+  if (validatePath && directoryOnly) throw new Error('Import must target a Markdown file: ' + destination);
   if (validatePath) safePath(root, file);
-  return { file, fragment: decodePath(parts.fragment) };
+  return { file, fragment: decodePath(parts.fragment), directoryOnly };
 };
 
 export const sourceCache = (file: string) => /(^|[\\/])\.mdcomposer([\\/]|$)/i.test(file);
@@ -29,7 +31,7 @@ const indexes = (file: string) => ['index.md', 'README.md'].map(name => path.pos
 
 type LocalLookup = {
   root: string;
-  lookup: (file: string) => { file: string; directory: boolean };
+  lookup: (file: string, directoryOnly: boolean) => { file: string; directory: boolean };
 };
 
 const resolve = (source: string, link: LinkUse, store: LocalLookup | Set<string>, isPublic: boolean): Target => {
@@ -44,6 +46,7 @@ const resolve = (source: string, link: LinkUse, store: LocalLookup | Set<string>
   let file: string;
   let fragment: string;
   let directory = false;
+  let directoryOnly = false;
   if (portable) {
     const parts = splitLink(destination);
     const pathname = decodeURIComponent(parts.pathname);
@@ -51,7 +54,7 @@ const resolve = (source: string, link: LinkUse, store: LocalLookup | Set<string>
     file = pathname ? path.posix.join(path.posix.dirname(source), pathname) : source;
     fragment = decodeURIComponent(parts.fragment);
   } else {
-    ({ file, fragment } = relativeTarget(store.root, source, destination, false));
+    ({ file, fragment, directoryOnly } = relativeTarget(store.root, source, destination, false));
   }
   if (isPublic && sourceCache(file)) {
     throw new Error('Public links cannot target the source cache. Map this reference to a reviewed local file: ' + destination);
@@ -64,7 +67,7 @@ const resolve = (source: string, link: LinkUse, store: LocalLookup | Set<string>
     if (found.length > 1) throw new Error('Ambiguous bundle target: ' + destination);
     file = found[0];
   } else {
-    ({ file, directory } = store.lookup(file));
+    ({ file, directory } = store.lookup(file, directoryOnly));
   }
   const kind = directory ? 'directory' : /\.md$/i.test(file) ? 'document' : portable ? 'asset' : 'attachment';
   if ((link.kind === 'image' || link.referenceKind === 'image') && (directory || markdownAsset(file))) {
@@ -88,12 +91,13 @@ export const localTargets = (root: string, documents: Map<string, string>) => {
     }
     return kinds.get(file)!;
   };
-  const lookup = (file: string) => {
+  const lookup = (file: string, directoryOnly: boolean) => {
     const type = kind(file);
     if (type === 'directory') {
       const index = indexes(file).find(candidate => kind(candidate) === 'file');
       return { file: index ?? file, directory: !index };
     }
+    if (directoryOnly) throw new Error('Expected a directory: ' + file + '/');
     if (type === 'file') return { file, directory: false };
     if (!path.extname(file) && kind(file + '.md') === 'file') return { file: file + '.md', directory: false };
     throw new Error('Missing local target: ' + file);

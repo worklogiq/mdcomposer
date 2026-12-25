@@ -62,6 +62,21 @@ test('ordinary directories work locally while portable links need a declared des
   assert.throws(build, /undeclared/);
 });
 
+test('explicit directory destinations never resolve to files during lookup or relocation', t => {
+  const { options, page, write, build } = fixture(t);
+  write('logo.png', 'image');
+  write('guide.md', '---\naudience: public\n---\n# Guide');
+  for (const link of ['[Doc](guide/)', '[Doc](guide.md/)', '![Bad](logo.png%2F)']) {
+    page(link);
+    assert.match(JSON.stringify(api.lintDocuments(options).diagnostics), /Expected a directory/);
+    assert.throws(build, /Expected a directory/);
+    page('<!-- @include(part.md) -->');
+    write('part.md', '---\naudience: public\n---\n' + link);
+    const plan = api.planCompose({ ...options, operations: ['include'], outputDir: 'stage' });
+    assert.match(JSON.stringify(plan.diagnostics), /Expected a directory/);
+  }
+});
+
 test('declared assets and variants support image references, ordinary attachments and external URLs', t => {
   const { root, options, config, write, page, build, transform } = fixture(t);
   config.assets = [{ id: 'picture', path: 'logo.png', variants: { dark: 'night.png' } }, { id: 'guide', path: 'guide.pdf' }];
