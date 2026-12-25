@@ -301,12 +301,14 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
     const targetMap = compositionTargets(root, options.targetMap);
     const absoluteTargets = Object.fromEntries([...targetMap].map(([source, target]) => [path.resolve(root, source), path.resolve(root, target)]));
     const originals = new Map<string, string>();
+    const byteLengths = new Map<string, number>();
     const files = markdownFiles(root, options.inputs, config);
     const load = (file: string): string => {
       if (!originals.has(file)) {
         const absolute = safePath(root, file);
         if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) throw new Error(`Import does not exist: ${file}`);
         const bytes = fs.readFileSync(absolute);
+        byteLengths.set(file, bytes.length);
         const digest = sha256(bytes);
         if (Object.hasOwn(plan.sources, file) && plan.sources[file] !== digest) throw new Error('Source changed while composing: ' + file);
         originals.set(file, bytes.toString('utf8'));
@@ -319,6 +321,29 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
       load(source);
       if (fs.existsSync(safePath(root, target))) load(target);
     }
+    const maxImports = config.maxImports === undefined ? 4096 : config.maxImports;
+    const maxImportBytes = config.maxImportBytes === undefined ? 64 * 1024 * 1024 : config.maxImportBytes;
+    for (const [name, value] of Object.entries({ maxImports, maxImportBytes })) {
+      if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative safe integer.');
+    }
+    let visits = 0;
+    let inputBytes = 0;
+    let exhausted = false;
+    // Cache only immutable, context-independent input within this plan. Selection,
+    // recursion checks, permissions and destination rebasing still run per edge.
+    const cleanSources = new Map<string, { body: string; provenance: string }>();
+    const cleanSource = (file: string) => {
+      if (!cleanSources.has(file)) {
+        const body = stripMachineContent(stripImportPayloads(normalize(load(file))));
+        cleanSources.set(file, { body, provenance: sha256(body) });
+      }
+      return cleanSources.get(file)!;
+    };
+    const audiences = new Map<string, string>();
+    const sourceAudience = (file: string) => {
+      if (!audiences.has(file)) audiences.set(file, audienceOf(load(file), config));
+      return audiences.get(file)!;
+    };
     const configuredRoots = config.roots?.length ? config.roots : ['.'];
     const ownerRoot = (file: string): string => configuredRoots.filter(candidate => inside(safePath(root, candidate), safePath(root, file))).sort((a, b) => b.length - a.length)[0] ?? '.';
     const expand = (file: string, stack: string[], wrap: boolean, section?: string, callerLine = 1): string => {
@@ -330,7 +355,7 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
       if (hasExcerpts) readExcerpts(original, file, managedRegions(original, ['include', 'embed', 'nav', 'index', 'toc']));
       let contents = original;
       if (!wrap) {
-        contents = stripMachineContent(stripImportPayloads(original));
+        contents = cleanSource(file).body;
         const declarations = hasExcerpts ? readExcerpts(contents, file, []) : undefined;
         if (section?.startsWith('excerpt:')) {
           const name = section.slice('excerpt:'.length);
@@ -364,24 +389,33 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
         catch (error) { throw new SourceError(file, node.position!.start.line, error); }
         if (!target.file.toLowerCase().endsWith('.md')) throw new Error(`Import must target a Markdown file: ${destination}`);
         const source = load(target.file);
+        visits++;
+        inputBytes += byteLengths.get(target.file)!;
+        if (visits > maxImports || inputBytes > maxImportBytes) {
+          exhausted = true;
+          const limit = visits > maxImports ? 'maxImports=' + maxImports : 'maxImportBytes=' + maxImportBytes;
+          throw new SourceError(file, node.position!.start.line,
+            'Plan import budget exceeded (' + limit + ') importing ' + destination +
+            '. Reduce repeated imports or split the selected inputs.');
+        }
         const alias = remote.owner(target.file);
         if (alias) {
           const metadata = parseMetadata(source);
           if (metadata.issues.length) throw new Error('Invalid remote metadata: ' + destination);
-          if (audienceOf(original, config) === (config.publicAudience ?? 'public')) {
+          if (sourceAudience(file) === (config.publicAudience ?? 'public')) {
             if (metadata.data.audience !== (config.publicAudience ?? 'public')) throw new Error('Public composition requires explicit public remote metadata: ' + destination);
             if (config.sources?.[alias].publish !== true) throw new Error('Public composition requires publish: true for ' + alias);
           }
         }
-        if (audienceOf(original, config) === (config.publicAudience ?? 'public')) {
-          if (audienceOf(source, config) !== (config.publicAudience ?? 'public')) throw new Error(`Public composition imports internal content: ${destination}`);
+        if (sourceAudience(file) === (config.publicAudience ?? 'public')) {
+          if (sourceAudience(target.file) !== (config.publicAudience ?? 'public')) throw new Error(`Public composition imports internal content: ${destination}`);
           if (config.publication?.requirePublicMarkerForCrossRoot && (remote.owner(file) !== remote.owner(target.file) || ownerRoot(file) !== ownerRoot(target.file))) {
             if (parseMetadata(source).data.audience !== (config.publicAudience ?? 'public')) throw new Error(`Public cross-root import requires explicit public audience metadata: ${destination}`);
             if (!hasPublicMarker(source)) throw new Error(`Public cross-root import requires <!-- @public -->: ${destination}`);
           }
         }
         const payload = rebaseImportedMarkdownLinks(expand(target.file, [...stack, file], false, target.fragment || undefined, node.position!.start.line), path.resolve(root, target.file), path.resolve(root, file), root, wrap ? absoluteTargets : undefined);
-        const provenance = sha256(stripMachineContent(stripImportPayloads(normalize(source))));
+        const provenance = cleanSource(target.file).provenance;
         const existingRegion = inheritedRegions.find(region => region.kind === directive.kind && region.start >= end && !contents.slice(end, region.start).trim());
         const ending = lineEnding(contents, existingRegion?.start ?? end);
         const block = `<!-- mdcomposer:${directive.kind}:start source="${encodeURI(remote.provenance(target.file))}" sha256="${provenance}" -->${ending}${generatedLines(payload, ending)}${ending}<!-- mdcomposer:${directive.kind}:end -->`;
@@ -436,6 +470,7 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
         plan.diagnostics.push(error instanceof SourceError
           ? { ...message('sources', error.file, error), line: error.line }
           : message('composition', file, error));
+        if (exhausted) return plan;
         documents.set(file, load(file));
       }
     }

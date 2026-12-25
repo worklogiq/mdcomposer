@@ -40,6 +40,10 @@ export interface ComposerConfig {
   publication?: { requirePublicMarkerForCrossRoot?: boolean };
   maxDepth?: number;
   maxExpansionBytes?: number;
+  /** Cumulative include and embed visits per plan, counting every reuse. */
+  maxImports?: number;
+  /** Cumulative UTF-8 source bytes across all import visits before selection. */
+  maxImportBytes?: number;
 }
 export interface PageOutline {
   minDepth?: number;
