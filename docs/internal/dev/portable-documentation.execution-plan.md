@@ -17,4 +17,6 @@ Retain the architecture reviewed at bb46e89. Integrate independently reviewed fi
 
 ### Expansion cost
 
+With projected boundary checks and source tracing integrated, the same depth 4, 6 and 8 medians were 48, 137 and 506 ms with unchanged sizes. A depth-20 probe stopped at the default 4,096-import budget with no changes. This limits traversal work independently of output size. These budgets do not impose a process memory or elapsed-time limit.
+
 Use a chain of numbered files starting at 0.md. Each file contains two standalone includes of the next file, each followed by two LF characters. The leaf is empty. Plan only 0.md with the include operation, warm once and take the median of three runs. On Windows with Node 20.19.6 the baseline medians for depths 4, 6 and 8 were 76, 219 and 749 ms. With plan-local reuse of stripped bodies, digests and audiences they were 40, 131 and 446 ms in the isolated change. Output sizes were unchanged at 388, 484 and 868 bytes. These observations motivate reuse within one immutable source snapshot. Do not cache expanded passages across contexts or assert timings in CI. Test exact edge and byte limits, stale input changes and refusal before writes.

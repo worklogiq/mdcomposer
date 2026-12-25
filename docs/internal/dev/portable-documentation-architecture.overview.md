@@ -132,7 +132,17 @@ Use one AST-based classifier for exact standalone controls with original byte or
 
 File-level cycle checks reject even disjoint recursive selections. Manual outline detection is heuristic and supports explicit opt-out. Empty slugs are unsuitable for deep links. Path IDs survive reordering but change on moves. Raw HTML sanitization, responsive presentation, authenticated release discovery, archive extraction and live destination creation stay outside this tool. GitHub private access has mock coverage. No live private credentials or downstream deployment were required for this assessment.
 
-## Release decision
+## Implemented corrections for 0.2.0
+
+The findings above describe the review baseline. The corrected pipeline retains the same dependency direction. The [control parser](../../../src/control.parser.ts) classifies standalone comments. Expansion probes each payload for a visible closing marker. The final relocated projection checks region pairing and active import ownership before apply. A [shared target resolver](../../../src/link-target.service.ts) classifies use sites against either a local projection or a closed inventory. A directory can be a local link destination. Portable references must identify an inventory member.
+
+[Source traces](../../../src/source-trace.util.ts) reverse sparse edits to recover the authored position and callers. They end at publication. The transformer diagnoses its verified input. Per-plan source reuse and cumulative limits bound repeated import traversal. See the [measurement procedure](portable-documentation.execution-plan.md#expansion-cost).
+
+The [frozen reader test](../../../tests/reader-compatibility.test.cjs) protects schema 1 independently of the producer. Keep its UTF-8 bytes, hashes, heading records and selected range fixed. The earlier reader and the candidate accept the same hand-authored fixture. Parser upgrades must pass that contract and preserve valid archived releases. The strict verifier still recomputes metadata. If behavior changes, provide compatible interpretation before shipping the change.
+
+The MK1 reader reviewed at 4377cb67 expects ordered text, depth and slug records and scopes its anchors. The adapter must validate renderer agreement, apply the [selected span](../../public/bundles.guide.md#present-the-selected-outline-once) once and resolve document, fragment and asset paths within the approved release. Check nonempty slugs and renderer dialect differences before ingestion. Choose responsive variants in the consumer. Runtime Help authorization and context lookup stay separate. Stable IDs, aliases, richer descriptors, browser decoding, publisher integrations and schema migration infrastructure remain future work.
+
+## Release decision at the review baseline
 
 **Recommend 0.2.0 as the first public target after correction.** The [manifest](../../../package.json) still declares `0.1.1-platform.1`, an identity used by an earlier vendored candidate. The expanded API and stricter publication behavior warrant a distinct development minor. [Semantic Versioning](https://semver.org/spec/v2.0.0.html#spec-item-4) allows major-zero evolution. State compatibility explicitly for author directives, generated region inspection, plan format, CLI options, dual module exports and schema-1 readers. Package version, plan format and inventory schema evolve independently. There is no reason to increment the bundle schema solely for a package release.
 

@@ -39,5 +39,6 @@ execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--emitDeclar
 for (const name of fs.readdirSync(path.join(root, 'src')).filter(name => name.endsWith('.ts'))) {
   const filename = name.replace(/\.ts$/, '.d.ts');
   const source = path.join(root, 'dist', filename);
-  fs.writeFileSync(source.replace(/\.d\.ts$/, '.d.cts'), fs.readFileSync(source, 'utf8').replace(/(from ['"]\.\/[^'"]+)\.js(['"])/g, '$1.cjs$2'));
+  const declarations = fs.readFileSync(source, 'utf8').replace(/((?:from |import\()['"]\.\/[^'"]+)\.js(['"])/g, '$1.cjs$2');
+  fs.writeFileSync(source.replace(/\.d\.ts$/, '.d.cts'), declarations);
 }

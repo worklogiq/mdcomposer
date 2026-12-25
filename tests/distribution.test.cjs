@@ -56,7 +56,11 @@ test('packed package installs offline and exposes both library formats and CLI',
   assert.equal(shim.status,0,shim.stderr);
   assert.match(shim.stdout,/verify-bundle/);
   for (const file of paths) assert.doesNotMatch(file, /\/\.mdcomposer\/|^(docs\/internal|\.github|\.stavel-config)|\.map$|\.npmrc/);
+  const installedRoot=path.join(consumer,'node_modules/@worklogiq/mdcomposer');
   const approved=new Set(['dist/THIRD-PARTY-NOTICES.txt']);
+  for (const file of paths) if (file.endsWith('.d.cts')) {
+    assert.doesNotMatch(fs.readFileSync(path.join(installedRoot,file),'utf8'), /['"]\.\/[^'"]+\.js['"]/, file);
+  }
   for (const entry of ['index.js','index.cjs','mdcomposer.cli.cjs']) {
     approved.add('dist/'+entry); approved.add('dist/'+entry+'.LEGAL.txt');
   }
@@ -64,7 +68,6 @@ test('packed package installs offline and exposes both library formats and CLI',
     for (const suffix of ['.d.ts','.d.cts']) approved.add('dist/'+entry.slice(0,-3)+suffix);
   }
   for (const file of paths) if (file.startsWith('dist/')) assert.ok(approved.has(file),'Unexpected packed output: '+file);
-  const installedRoot=path.join(consumer,'node_modules/@worklogiq/mdcomposer');
   const notices=fs.readFileSync(path.join(installedRoot,'dist/THIRD-PARTY-NOTICES.txt'),'utf8');
   for(const name of ['github-slugger','mdast-util-from-markdown','micromark','yaml']) assert.ok(notices.includes(name+'@'));
   assert.ok(!notices.includes('typescript@'));
@@ -103,7 +106,7 @@ const inspected=api.inspectImportRegions(output);assert.deepEqual(inspected.diag
   };
   const exported=path.join(consumer,'portable-skill');
   invoke('export-skill','--output',exported);
-  for (const guide of ['index.md','composition.guide.md','sources.guide.md','bundles.guide.md','destinations.guide.md']) {
+  for (const guide of ['index.md','composition.guide.md','sources.guide.md','bundles.guide.md','destinations.guide.md','changelog.overview.md']) {
     assert.equal(fs.readFileSync(path.join(exported,'references',guide),'utf8'),fs.readFileSync(path.join(installedRoot,'docs/public',guide),'utf8'));
   }
   invoke('lint','--root',exported);
