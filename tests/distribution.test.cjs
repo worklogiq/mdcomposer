@@ -82,6 +82,12 @@ test('packed package installs offline and exposes both library formats and CLI',
   }
   const cjs=run(['-e','console.log(typeof require("@worklogiq/mdcomposer").planCompose)'],{cwd:consumer});assert.equal(cjs.status,0,cjs.stderr);assert.equal(cjs.stdout.trim(),'function');
   const esm=run(['--input-type=module','-e','import { lintDocuments } from "@worklogiq/mdcomposer"; console.log(typeof lintDocuments);'],{cwd:consumer});assert.equal(esm.status,0,esm.stderr);assert.equal(esm.stdout.trim(),'function');
+  const dynamic = "import('@worklogiq/mdcomposer').then(api => console.log(typeof api.planCompose))";
+  for (const args of [['-e',dynamic],['-']]) {
+    const loaded = run(['--input-type=commonjs',...args],{cwd:consumer,input:dynamic});
+    assert.equal(loaded.status,0,loaded.stderr);
+    assert.equal(loaded.stdout.trim(),'function');
+  }
   const help=run([path.join(consumer,'node_modules/@worklogiq/mdcomposer/dist/mdcomposer.cli.cjs'),'--help'],{cwd:consumer});assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/whole-document/);
   const qualification=path.join(consumer,'qualify.cjs');
   fs.writeFileSync(qualification,`const assert=require('node:assert/strict');const fs=require('node:fs');const api=require('@worklogiq/mdcomposer');

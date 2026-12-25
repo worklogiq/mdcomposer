@@ -9,7 +9,7 @@ fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 const notices = [];
 const common = { absWorkingDir: root, bundle: true, platform: 'node', target: 'node20.19', legalComments: 'external', metafile: true };
 const results = await Promise.all([
-  build({ ...common, entryPoints: ['src/index.ts'], format: 'esm', outfile: 'dist/index.js', banner: {js:'import { createRequire as mdcomposerCreateRequire } from "node:module"; const require = mdcomposerCreateRequire(typeof __filename === "string" ? __filename : import.meta.url);'} }),
+  build({ ...common, entryPoints: ['src/index.ts'], format: 'esm', outfile: 'dist/index.js', banner: {js:'import { createRequire as mdcomposerCreateRequire } from "node:module"; const require = mdcomposerCreateRequire(import.meta.url ?? __filename);'} }),
   build({ ...common, entryPoints: ['src/index.ts'], format: 'cjs', outfile: 'dist/index.cjs' }),
   build({ ...common, entryPoints: ['src/mdcomposer.cli.ts'], format: 'cjs', outfile: 'dist/mdcomposer.cli.cjs' }),
 ]);
