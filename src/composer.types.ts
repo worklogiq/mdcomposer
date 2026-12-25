@@ -5,6 +5,8 @@ export interface Diagnostic {
   path?: string;
   line?: number;
   column?: number;
+  /** Import sites from the outermost document to the immediate caller. */
+  inclusionChain?: { path: string; line: number; column: number }[];
 }
 export interface RepositorySource {
   repository: string;

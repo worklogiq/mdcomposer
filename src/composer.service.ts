@@ -1,22 +1,17 @@
 import { outlineSettings, pageHeader, refreshOutline } from './page-outline.service.js';
-import { ExcerptError, readExcerpts, selectPassage, trimBlankLines } from './excerpt.parser.js';
+import { LocatedError, SourceResolutionError, SourceTrace } from './source-trace.util.js';
+import { readExcerpts, selectPassage, trimBlankLines } from './excerpt.parser.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'yaml';
 import type { ComposeOptions, ComposePlan, ComposerConfig, ComposerOptions, Diagnostic, ImportRegionInspection, LintResult } from './composer.types.js';
 import { globMatch, inside, markdownFiles, posix, safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { authoredBlocks, decodePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseImportedMarkdownLinks, rebaseMarkdownLinks, splitLink, validateMetadata, visit } from './markdown.parser.js';
+import { authoredBlocks, decodePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseMarkdownReferences, splitLink, validateMetadata, visit } from './markdown.parser.js';
 import type { AstNode } from './markdown.parser.js';
 import type { MetadataResult } from './composer.types.js';
 import { offlineSources, sourceCache } from './sources.service.js';
 
-class SourceError extends Error {
-  constructor(readonly file: string, readonly line: number, error: unknown) {
-    super(error instanceof Error ? error.message : String(error));
-  }
-}
-
-const message = (ruleId: string, file: string, error: unknown): Diagnostic => ({ ruleId, severity: 'error', path: file, ...(error instanceof ExcerptError ? { path: error.path, line: error.line } : {}), message: error instanceof Error ? error.message : String(error) });
+const message = (ruleId: string, file: string, error: unknown): Diagnostic => ({ ruleId, severity: 'error', path: file, ...(error instanceof LocatedError ? { ruleId: error.ruleId, ...error.location } : {}), message: error instanceof Error ? error.message : String(error) });
 const audienceOf = (contents: string, config: ComposerConfig): string => String(parseMetadata(contents).data.audience ?? config.defaultAudience ?? 'internal');
 const hasPublicMarker = (contents: string): boolean => {
   return authoredBlocks(parseMarkdown(contents)).some(node => node.type === 'html' && node.value?.trim() === '<!-- @public -->');
@@ -97,18 +92,22 @@ export const inspectImportRegions = (contents: string): ImportRegionInspection =
   } catch (error) { return { regions: [], diagnostics: [message('managed-regions', '', error)] }; }
 };
 
-const stripImportPayloads = (contents: string): string => {
+const stripImportPayloads = (contents: string, trace?: SourceTrace): string => {
+  const removed = [];
   let output = contents;
   for (const region of managedRegions(contents, ['include', 'embed']).sort((a, b) => b.start - a.start)) {
     const precedingEnd = contents.slice(0, region.start);
     const newlineLength = precedingEnd.endsWith('\r\n') ? 2 : precedingEnd.endsWith('\n') ? 1 : 0;
     const start = region.start - newlineLength;
+    removed.push({ start, end: region.end });
     output = output.slice(0, start) + output.slice(region.end);
   }
+  trace?.remove(removed);
   return output;
 };
 
-const stripMachineContent = (contents: string): string => {
+const stripMachineContent = (contents: string, trace?: SourceTrace): string => {
+  const removed = [];
   const ranges: Region[] = managedRegions(contents, ['nav', 'index', 'toc']);
   visit(parseMarkdown(contents), node => {
     if (node.type === 'html' && node.position && /^<!--\s*mdcomposer:meta(?:\s|$)/.test(node.value ?? '')) ranges.push({ start: node.position.start.offset!, end: node.position.end.offset!, kind: 'metadata' });
@@ -119,9 +118,11 @@ const stripMachineContent = (contents: string): string => {
   for (const region of ranges.sort((a, b) => b.start - a.start)) {
     // Undo the two generated separators when stripping a page's navigation.
     const start = (region.kind === 'nav' || region.kind === 'toc') && contents.slice(region.start - 2, region.start) === '\n\n' ? region.start - 2 : region.start;
+    removed.push({ start, end: region.end });
     output = output.slice(0, start) + output.slice(region.end);
   }
-  return trimBlankLines(output);
+  trace?.remove(removed);
+  return trimBlankLines(output, trace);
 };
 
 const relativeTarget = (root: string, source: string, destination: string, validatePath = true): { file: string; fragment: string } => {
@@ -142,7 +143,7 @@ const readVirtual = (root: string, documents: Map<string, string>, file: string)
   return fs.readFileSync(absolute, 'utf8');
 };
 
-const lintVirtual = (root: string, documents: Map<string, string>, files: string[], config: ComposerConfig, readSource?: (file: string) => string): LintResult => {
+const lintVirtual = (root: string, documents: Map<string, string>, files: string[], config: ComposerConfig, readSource?: (file: string) => string, traces?: Map<string, SourceTrace>): LintResult => {
   const diagnostics: Diagnostic[] = [];
   const analyses = new Map<string, { contents: string; tree: AstNode; metadata: MetadataResult; slugs?: Set<string> }>();
   const contentCache = new Map(documents);
@@ -198,11 +199,11 @@ const lintVirtual = (root: string, documents: Map<string, string>, files: string
     visit(sourceAnalysis.tree, node => {
       if (node.type !== 'definition') return;
       const id = node.identifier!.toLowerCase();
-      if (definitions.has(id) && definitions.get(id) !== node.url) diagnostics.push(message('duplicate-reference', file, `Reference '${id}' has conflicting destinations.`));
+      if (definitions.has(id) && definitions.get(id) !== node.url) diagnostics.push({ ...message('duplicate-reference', file, `Reference '${id}' has conflicting destinations.`), ...traces?.get(file)?.locate(node.position!.start.offset!) });
       definitions.set(id, node.url!);
     });
     for (const link of extractMarkdownLinks(contents, sourceAnalysis.tree)) {
-      if (link.unresolvedReference) { diagnostics.push({ ...message('links', file, `Reference has no definition: ${link.unresolvedReference}`), line: link.line, column: link.column }); continue; }
+      if (link.unresolvedReference) { diagnostics.push({ ...message('links', file, `Reference has no definition: ${link.unresolvedReference}`), line: link.line, column: link.column, ...traces?.get(file)?.locate(link.start) }); continue; }
       if (!link.destination || externalLink(link.destination)) continue;
       try {
         const target = relativeTarget(root, file, link.destination, false);
@@ -224,7 +225,7 @@ const lintVirtual = (root: string, documents: Map<string, string>, files: string
             throw new Error(`Public document references an internal document: ${link.destination}`);
           }
         }
-      } catch (error) { diagnostics.push({ ...message('links', file, error), line: link.line, column: link.column }); }
+      } catch (error) { diagnostics.push({ ...message('links', file, error), line: link.line, column: link.column, ...traces?.get(file)?.locate(link.start) }); }
     }
   }
   return { ok: !diagnostics.some(diagnostic => diagnostic.severity === 'error'), diagnostics };
@@ -321,80 +322,91 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
     }
     const configuredRoots = config.roots?.length ? config.roots : ['.'];
     const ownerRoot = (file: string): string => configuredRoots.filter(candidate => inside(safePath(root, candidate), safePath(root, file))).sort((a, b) => b.length - a.length)[0] ?? '.';
-    const expand = (file: string, stack: string[], wrap: boolean, section?: string, callerLine = 1): string => {
+    const traces = new Map<string, SourceTrace>();
+    const expand = (file: string, stack: string[], wrap: boolean, section?: string): { contents: string; trace: SourceTrace } => {
       if (stack.includes(file)) throw new Error(`Import cycle: ${[...stack, file].join(' -> ')}`);
       if (stack.length >= (config.maxDepth ?? 32)) throw new Error(`Import depth exceeds ${config.maxDepth ?? 32}.`);
       const original = wrap ? load(file) : normalize(load(file));
+      const identity = remote.provenance(file);
+      const trace = SourceTrace.authored(identity, original);
       const inheritedRegions = wrap ? managedRegions(original, ['include', 'embed']) : [];
       const hasExcerpts = /@(?:end)?excerpt\b/.test(original);
-      if (hasExcerpts) readExcerpts(original, file, managedRegions(original, ['include', 'embed', 'nav', 'index', 'toc']));
+      if (hasExcerpts) readExcerpts(original, identity, managedRegions(original, ['include', 'embed', 'nav', 'index', 'toc']));
       let contents = original;
       if (!wrap) {
-        contents = stripMachineContent(stripImportPayloads(original));
-        const declarations = hasExcerpts ? readExcerpts(contents, file, []) : undefined;
+        contents = stripMachineContent(stripImportPayloads(original, trace), trace);
+        const declarations = hasExcerpts ? readExcerpts(contents, identity, []) : undefined;
         if (section?.startsWith('excerpt:')) {
           const name = section.slice('excerpt:'.length);
           const range = declarations?.excerpts.get(name);
-          if (!range) throw new ExcerptError(stack.at(-1)!, callerLine, 'Missing excerpt: ' + file + '#' + section);
-          contents = selectPassage(contents, file, section, range);
+          if (!range) throw new Error('Missing excerpt: ' + identity + '#' + section);
+          contents = selectPassage(contents, identity, section, range, trace);
         } else {
+          trace.remove(declarations?.boundaries ?? []);
           for (const boundary of declarations?.boundaries.reverse() ?? []) contents = contents.slice(0, boundary.start) + contents.slice(boundary.end);
-          contents = section ? selectPassage(contents, file, section) : trimBlankLines(contents);
+          contents = section ? selectPassage(contents, identity, section, undefined, trace) : trimBlankLines(contents, trace);
         }
       }
-      Object.assign(absoluteTargets, remote.links(file, contents));
-      const replacements: { start: number; end: number; content: string }[] = [];
+      Object.assign(absoluteTargets, remote.links(file, contents, trace));
+      const replacements: { start: number; end: number; content: string; origin: SourceTrace['locate'] }[] = [];
       let expandedBytes = Buffer.byteLength(contents, 'utf8');
       visit(parseMarkdown(contents), node => {
         const directive = readCompositionDirective(contents, node);
         if (!directive) return;
-        if (!plan.operations.includes(directive.kind)) {
-          if (remote.owner(file) && directive.standalone) throw new Error('Remote content has a nested directive. Use compose with both import operations.');
-          return;
-        }
-        const { start, end, target: destination } = directive;
-        if (inheritedRegions.some(region => start >= region.start && end <= region.end)) return;
-        if (!directive.standalone) throw new Error('Composition directives must occupy a standalone line.');
-        if (!destination || destination.startsWith('/') || (externalLink(destination) && !destination.startsWith('repo:'))) throw new Error(`Import must be a relative Markdown path: ${destination}`);
-        const parsed = splitLink(destination);
-        if (parsed.query) throw new Error(`Import queries are not supported: ${destination}`);
-        if (directive.kind === 'include' && parsed.fragment) throw new Error('Include accepts a complete Markdown file; use embed for a heading section.');
-        let target;
-        try { target = resolveImport(file, destination); }
-        catch (error) { throw new SourceError(file, node.position!.start.line, error); }
-        if (!target.file.toLowerCase().endsWith('.md')) throw new Error(`Import must target a Markdown file: ${destination}`);
-        const source = load(target.file);
-        const alias = remote.owner(target.file);
-        if (alias) {
-          const metadata = parseMetadata(source);
-          if (metadata.issues.length) throw new Error('Invalid remote metadata: ' + destination);
+        trace.at(directive.start, () => {
+          if (!plan.operations.includes(directive.kind)) {
+            if (remote.owner(file) && directive.standalone) throw new Error('Remote content has a nested directive. Use compose with both import operations.');
+            return;
+          }
+          const { start, end, target: destination } = directive;
+          if (inheritedRegions.some(region => start >= region.start && end <= region.end)) return;
+          if (!directive.standalone) throw new Error('Composition directives must occupy a standalone line.');
+          if (!destination || destination.startsWith('/') || (externalLink(destination) && !destination.startsWith('repo:'))) throw new Error(`Import must be a relative Markdown path: ${destination}`);
+          const parsed = splitLink(destination);
+          if (parsed.query) throw new Error(`Import queries are not supported: ${destination}`);
+          if (directive.kind === 'include' && parsed.fragment) throw new Error('Include accepts a complete Markdown file; use embed for a heading section.');
+          let target;
+          try { target = resolveImport(file, destination); }
+          catch (error) { throw new SourceResolutionError((error as Error).message); }
+          if (!target.file.toLowerCase().endsWith('.md')) throw new Error(`Import must target a Markdown file: ${destination}`);
+          const source = load(target.file);
+          const alias = remote.owner(target.file);
+          if (alias) {
+            const metadata = parseMetadata(source);
+            if (metadata.issues.length) throw new Error('Invalid remote metadata: ' + destination);
+            if (audienceOf(original, config) === (config.publicAudience ?? 'public')) {
+              if (metadata.data.audience !== (config.publicAudience ?? 'public')) throw new Error('Public composition requires explicit public remote metadata: ' + destination);
+              if (config.sources?.[alias].publish !== true) throw new Error('Public composition requires publish: true for ' + alias);
+            }
+          }
           if (audienceOf(original, config) === (config.publicAudience ?? 'public')) {
-            if (metadata.data.audience !== (config.publicAudience ?? 'public')) throw new Error('Public composition requires explicit public remote metadata: ' + destination);
-            if (config.sources?.[alias].publish !== true) throw new Error('Public composition requires publish: true for ' + alias);
+            if (audienceOf(source, config) !== (config.publicAudience ?? 'public')) throw new Error(`Public composition imports internal content: ${destination}`);
+            if (config.publication?.requirePublicMarkerForCrossRoot && (remote.owner(file) !== remote.owner(target.file) || ownerRoot(file) !== ownerRoot(target.file))) {
+              if (parseMetadata(source).data.audience !== (config.publicAudience ?? 'public')) throw new Error(`Public cross-root import requires explicit public audience metadata: ${destination}`);
+              if (!hasPublicMarker(source)) throw new Error(`Public cross-root import requires <!-- @public -->: ${destination}`);
+            }
           }
-        }
-        if (audienceOf(original, config) === (config.publicAudience ?? 'public')) {
-          if (audienceOf(source, config) !== (config.publicAudience ?? 'public')) throw new Error(`Public composition imports internal content: ${destination}`);
-          if (config.publication?.requirePublicMarkerForCrossRoot && (remote.owner(file) !== remote.owner(target.file) || ownerRoot(file) !== ownerRoot(target.file))) {
-            if (parseMetadata(source).data.audience !== (config.publicAudience ?? 'public')) throw new Error(`Public cross-root import requires explicit public audience metadata: ${destination}`);
-            if (!hasPublicMarker(source)) throw new Error(`Public cross-root import requires <!-- @public -->: ${destination}`);
-          }
-        }
-        const payload = rebaseImportedMarkdownLinks(expand(target.file, [...stack, file], false, target.fragment || undefined, node.position!.start.line), path.resolve(root, target.file), path.resolve(root, file), root, wrap ? absoluteTargets : undefined);
-        const provenance = sha256(stripMachineContent(stripImportPayloads(normalize(source))));
-        const existingRegion = inheritedRegions.find(region => region.kind === directive.kind && region.start >= end && !contents.slice(end, region.start).trim());
-        const ending = lineEnding(contents, existingRegion?.start ?? end);
-        const block = `<!-- mdcomposer:${directive.kind}:start source="${encodeURI(remote.provenance(target.file))}" sha256="${provenance}" -->${ending}${generatedLines(payload, ending)}${ending}<!-- mdcomposer:${directive.kind}:end -->`;
-        const content = wrap ? existingRegion ? block : ending + block : payload;
-        const replacementStart = wrap ? existingRegion?.start ?? end : start;
-        const replacementEnd = wrap ? existingRegion?.end ?? end : end;
-        expandedBytes += Buffer.byteLength(content, 'utf8') - Buffer.byteLength(contents.slice(replacementStart, replacementEnd), 'utf8');
-        if (expandedBytes > (config.maxExpansionBytes ?? 10 * 1024 * 1024)) throw new Error(`Expanded document exceeds ${config.maxExpansionBytes ?? 10 * 1024 * 1024} bytes.`);
-        replacements.push({ start: replacementStart, end: replacementEnd, content });
+          const child = expand(target.file, [...stack, file], false, target.fragment || undefined);
+          const payload = rebaseMarkdownReferences(child.contents, path.resolve(root, target.file), path.resolve(root, file), root, wrap ? absoluteTargets : undefined, false, child.trace);
+          const provenance = sha256(stripMachineContent(stripImportPayloads(normalize(source))));
+          const existingRegion = inheritedRegions.find(region => region.kind === directive.kind && region.start >= end && !contents.slice(end, region.start).trim());
+          const ending = lineEnding(contents, existingRegion?.start ?? end);
+          const rendered = wrap ? generatedLines(payload, ending) : payload;
+          const block = `<!-- mdcomposer:${directive.kind}:start source="${encodeURI(remote.provenance(target.file))}" sha256="${provenance}" -->${ending}${rendered}${ending}<!-- mdcomposer:${directive.kind}:end -->`;
+          const content = wrap ? existingRegion ? block : ending + block : payload;
+          const replacementStart = wrap ? existingRegion?.start ?? end : start;
+          const replacementEnd = wrap ? existingRegion?.end ?? end : end;
+          expandedBytes += Buffer.byteLength(content, 'utf8') - Buffer.byteLength(contents.slice(replacementStart, replacementEnd), 'utf8');
+          if (expandedBytes > (config.maxExpansionBytes ?? 10 * 1024 * 1024)) throw new Error(`Expanded document exceeds ${config.maxExpansionBytes ?? 10 * 1024 * 1024} bytes.`);
+          const prefix = wrap ? (existingRegion ? 0 : ending.length) + block.indexOf(ending) + ending.length : 0;
+          const origin = trace.imported(child.trace, start, prefix, rendered, wrap && ending === '\r\n');
+          replacements.push({ start: replacementStart, end: replacementEnd, content, origin });
+        });
       });
+      trace.edit(replacements.map(({ start, end, content, origin }) => ({ start, end, length: content.length, origin })));
       for (const replacement of replacements.sort((a, b) => b.start - a.start)) contents = contents.slice(0, replacement.start) + replacement.content + contents.slice(replacement.end);
       if (Buffer.byteLength(contents, 'utf8') > (config.maxExpansionBytes ?? 10 * 1024 * 1024)) throw new Error(`Expanded document exceeds ${config.maxExpansionBytes ?? 10 * 1024 * 1024} bytes.`);
-      return contents;
+      return { contents, trace };
     };
     const selected = (contents: string) => !config.audience || config.audience === 'all' || audienceOf(contents, config) === config.audience;
     const prepare = (file: string): string => {
@@ -424,18 +436,21 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
           }
         }
       }
-      let contents = plan.operations.some(operation => operation === 'include' || operation === 'embed') ? expand(file, [], true) : original;
-      if (plan.operations.includes('metadata')) contents = addMetadata(contents, file, config);
-      return contents;
+      const { contents, trace } = plan.operations.some(operation => operation === 'include' || operation === 'embed')
+        ? expand(file, [], true) : { contents: original, trace: SourceTrace.authored(file, original) };
+      traces.set(file, trace);
+      return plan.operations.includes('metadata') ? trace.generated(contents, addMetadata(contents, file, config)) : contents;
     };
     const documents = new Map<string, string>();
+    const updateGenerated = (file: string, contents: string, updated: string) => {
+      traces.get(file)?.generated(contents, updated);
+      documents.set(file, updated);
+    };
     for (const file of files) {
       try {
         documents.set(file, prepare(file));
       } catch (error) {
-        plan.diagnostics.push(error instanceof SourceError
-          ? { ...message('sources', error.file, error), line: error.line }
-          : message('composition', file, error));
+        plan.diagnostics.push(message('composition', file, error));
         documents.set(file, load(file));
       }
     }
@@ -477,7 +492,10 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
             if (regions.length > 1) throw new Error('An index document may have only one generated index block.');
             if (regions.length) {
               const updated = existing.slice(0, regions[0].start) + generatedLines(block, lineEnding(existing, regions[0].start)) + existing.slice(regions[0].end);
-              documents.set(index, addMetadata(updated, index, { ...config, defaultAudience: indexAudience }));
+              const trace = traces.get(index) ?? SourceTrace.authored(index, existing);
+              traces.set(index, trace);
+              trace.generated(existing, updated);
+              documents.set(index, trace.generated(updated, addMetadata(updated, index, { ...config, defaultAudience: indexAudience })));
             }
           } else {
             let created = `# ${directory === '.' ? 'Documentation index' : path.basename(directory).replace(/[-_]/g, ' ')}\n\n${block}\n`;
@@ -493,13 +511,13 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
           if (regions.length > 1) throw new Error('A document may have only one generated navigation block.');
           const relativeHome = posix(path.relative(path.dirname(path.resolve(root, file)), path.resolve(root, ownerRoot(file))));
           const block = `<!-- mdcomposer:nav:start -->\n[Home](${relativeHome ? `${relativeHome}/` : './'}index.md) | [Up](./index.md)\n<!-- mdcomposer:nav:end -->`;
-          if (regions.length) documents.set(file, contents.slice(0, regions[0].start) + generatedLines(block, lineEnding(contents, regions[0].start)) + contents.slice(regions[0].end));
+          if (regions.length) updateGenerated(file, contents, contents.slice(0, regions[0].start) + generatedLines(block, lineEnding(contents, regions[0].start)) + contents.slice(regions[0].end));
           else {
             const { end } = pageHeader(contents);
             const ending = lineEnding(contents, end);
             const prefix = contents.slice(0, end);
             const afterHeading = prefix.trim() && !prefix.endsWith('\n');
-            documents.set(file, prefix + (afterHeading ? ending + ending : '') + generatedLines(block, ending) + (afterHeading ? '' : ending + ending) + contents.slice(end));
+            updateGenerated(file, contents, prefix + (afterHeading ? ending + ending : '') + generatedLines(block, ending) + (afterHeading ? '' : ending + ending) + contents.slice(end));
           }
         } catch (error) { plan.diagnostics.push(message('navigation', file, error)); }
       }
@@ -510,14 +528,14 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
         try {
           const regions = managedRegions(contents, ['include', 'embed', 'nav', 'index', 'toc']);
           const options = path.basename(file) === 'index.md' ? undefined : project;
-          documents.set(file, refreshOutline(contents, regions, options, lineEnding(contents)));
+          updateGenerated(file, contents, refreshOutline(contents, regions, options, lineEnding(contents)));
         } catch (error) { plan.diagnostics.push(message('toc', file, error)); }
       }
     }
     for (const target of targetMap.values()) {
       if (!documents.has(target) && !fs.existsSync(safePath(root, target))) throw new Error(`Composition targetMap target does not exist: ${target}`);
     }
-    plan.diagnostics.push(...lintVirtual(root, documents, [...documents.keys()], config, load).diagnostics);
+    plan.diagnostics.push(...lintVirtual(root, documents, [...documents.keys()], config, load, traces).diagnostics);
     const projected = new Map<string, string>();
     const destinations = new Map([...documents].filter(([, contents]) => selected(contents)));
     const outputTargets = options.outputDir ? Object.fromEntries([...destinations.keys()].map(file => [path.resolve(root, file), path.resolve(root, options.outputDir!, file)])) : undefined;
@@ -526,12 +544,14 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
       if (sourceCache(destination)) throw new Error('Cannot write composition output to the source cache.');
       const absolute = safePath(root, destination);
       if (options.outputDir && inside(path.resolve(root, options.outputDir), path.resolve(root, file))) throw new Error('Output directory overlaps composition inputs.');
-      const relocated = options.outputDir ? rebaseMarkdownLinks(contents, path.resolve(root, file), absolute, root, outputTargets) : contents;
+      const trace = traces.get(file)?.copy();
+      const relocated = options.outputDir ? rebaseMarkdownReferences(contents, path.resolve(root, file), absolute, root, outputTargets, true, trace) : contents;
+      if (options.outputDir && trace) traces.set(destination, trace);
       projected.set(destination, relocated);
       const before = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : undefined;
       if (before !== relocated) plan.changes.push({ path: destination, beforeHash: before === undefined ? null : sha256(fs.readFileSync(absolute)), content: relocated });
     }
-    if (options.outputDir) plan.diagnostics.push(...lintVirtual(root, new Map([...documents, ...projected]), [...projected.keys()], config, load).diagnostics);
+    if (options.outputDir) plan.diagnostics.push(...lintVirtual(root, new Map([...documents, ...projected]), [...projected.keys()], config, load, traces).diagnostics);
     plan.changes.sort((a, b) => a.path.localeCompare(b.path, 'en'));
   } catch (error) { plan.diagnostics.push(message('filesystem', '', error)); }
   if (publicProjection && plan.diagnostics.some(item => item.severity === 'error')) plan.changes = [];

@@ -1,3 +1,4 @@
+import { LocatedError } from './source-trace.util.js';
 import { readBundle, resolveBundleLink, writeDistribution } from './bundle.service.js';
 import { inside, safePath, safeRoot } from './filesystem.util.js';
 import { destinationRanges, extractMarkdownLinks, splitLink } from './markdown.parser.js';
@@ -104,7 +105,7 @@ export const transformBundle = ({ root, inputDir, outputDir, config, dryRun }: T
         edits.push({ ...range, to });
         rewrites.push({ path, line: link.line, column: link.column, from: link.destination, to });
       } catch (error) {
-        throw new Error(path + ':' + link.line + ':' + link.column + ' (' + config.kind + ') ' + link.destination + ' ' + (error as Error).message);
+        throw new LocatedError({ path, line: link.line, column: link.column }, path + ':' + link.line + ':' + link.column + ' (' + config.kind + ') ' + link.destination + ' ' + (error as Error).message, 'refusal');
       }
     }
     let result = text;
