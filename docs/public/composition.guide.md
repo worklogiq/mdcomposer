@@ -105,6 +105,12 @@ Use standalone top-level comments with up to three spaces of indentation. Names 
 
 Boundary comments remain in the authored source and are omitted from imports. Outer blank lines are removed. Body indentation is retained. Heading and named selections carry referenced definitions even when declared outside the selection. The same file-level cycle checks, audience checks, link relocation and source hashing apply. Declaring an excerpt grants no publishing rights.
 
+## Select passages and link to headings
+
+A heading selector in an embed addresses the source with old generated payloads removed, before recursive expansion. A named excerpt addresses explicit boundaries. Use named excerpts for passages that must survive changes to matching titles. Ordinary fragment links address the final document after imports. If an include inserts another Topic before an authored Topic, the source selector `#topic` still selects the authored passage while the final authored heading becomes `#topic-1`. Review existing links when moving duplicates.
+
+The composer uses a fresh GitHub slugger per document in Markdown heading order. Formatting and links contribute their child text. Inline code contributes its value. Images contribute no alt text to the label. Unicode letters can survive, punctuation can disappear and duplicate labels receive suffixes. Punctuation alone can yield an empty slug, which automatic outlines skip. Prefer meaningful text headings. A bundle records the ordered identities of its final published Markdown. Consumers should use those values and check renderer compatibility, particularly for raw HTML and Markdown dialect extensions.
+
 ## Automatic page tables of contents
 
 Save a project setting such as this in `docs.json`, then run `mdcomposer compose --root . --input docs --config docs.json --dry-run --json`. Omit the last two flags to write. The library accepts the same object as `config` in `planCompose`. Use `index` to rebuild navigation from the text currently on disk, or `compose` to refresh imports first.

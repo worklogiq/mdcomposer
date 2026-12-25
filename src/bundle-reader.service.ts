@@ -114,6 +114,12 @@ export const readBundle = (root: string): { manifest: BundleManifest; files: Map
   };
   const manifest = JSON.parse(load('manifest.json').toString('utf8')) as BundleManifest;
   if (manifest?.schemaVersion !== 1) throw new Error('Unsupported bundle schema.');
+  if (!Array.isArray(manifest.documents) || !Array.isArray(manifest.assets) ||
+      !Array.isArray(manifest.navigation) ||
+      manifest.documents.some(doc => !doc || !Array.isArray(doc.headings)) ||
+      manifest.assets.some(asset => !asset || !asset.variants || Object.values(asset.variants).some(file => !file))) {
+    throw new Error('Malformed schema-1 bundle inventory.');
+  }
   const expected = createManifest({
     product: manifest.product, version: manifest.version, revision: manifest.revision, entry: manifest.entry,
     documents: manifest.documents.map(doc => doc.path), contexts: manifest.contexts,

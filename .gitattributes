@@ -3,3 +3,4 @@
 *.ts text eol=lf
 *.js text eol=lf
 *.cjs text eol=lf
+tests/fixtures/schema-1/* text eol=lf
