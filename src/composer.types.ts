@@ -83,6 +83,7 @@ export interface MetadataResult {
 export interface MarkdownLink {
   destination: string;
   kind: 'link' | 'image' | 'definition' | 'reference';
+  referenceKind?: 'link' | 'image';
   line: number;
   column: number;
   start: number;
