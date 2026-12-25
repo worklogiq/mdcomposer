@@ -1,7 +1,18 @@
+import type { Diagnostic } from './composer.types.js';
+
 type Frame = { path: string; line: number; column: number };
 type Location = Frame & { inclusionChain?: Frame[] };
 type Locate = (offset: number) => Location | undefined;
 type Edit = { start: number; end: number; length: number; origin?: Locate };
+
+export class CompositionError extends Error {
+  constructor(readonly diagnostics: Diagnostic[]) {
+    super(diagnostics.map(d => [
+      [d.path, d.line, d.column].filter(Boolean).join(':') + ' ' + d.message,
+      ...(d.inclusionChain ?? []).map(site => '  included from ' + [site.path, site.line, site.column].join(':')),
+    ].join('\n')).join('\n'));
+  }
+}
 
 export class SourceResolutionError extends Error {}
 
@@ -12,6 +23,21 @@ export class LocatedError extends Error {
 const include = (frame: Frame | undefined, source: Location): Location =>
   frame ? { ...source, inclusionChain: [frame, ...source.inclusionChain ?? []] } : source;
 
+// Index of the last boundary at or before offset. Later edits win ties
+// when successive deletions collapse multiple boundaries into one.
+const preceding = (starts: number[], offset: number): number => {
+  let low = -1;
+  let high = starts.length;
+  while (high - low > 1) {
+    const middle = Math.floor((high + low) / 2);
+    if (starts[middle] <= offset) low = middle;
+    else high = middle;
+  }
+  return low;
+};
+
+const lineStarts = (text: string) => [0, ...Array.from(text.matchAll(/\r\n?|\n/g), match => match.index! + match[0].length)];
+
 // Track UTF-16 offsets through batches of non-overlapping edits. Keep a sparse
 // reverse mapping per stage, resolving authored coordinates only on failure.
 export class SourceTrace {
@@ -20,15 +46,10 @@ export class SourceTrace {
   static authored(path: string, text: string): SourceTrace {
     let starts: number[] | undefined;
     return new SourceTrace(offset => {
-      starts ??= [text.startsWith('\uFEFF') ? 1 : 0, ...Array.from(text.matchAll(/\r\n?|\n/g), match => match.index! + match[0].length)];
-      let low = 0;
-      let high = starts.length;
-      while (high - low > 1) {
-        const middle = Math.floor((high + low) / 2);
-        if (starts[middle] <= offset) low = middle;
-        else high = middle;
-      }
-      return { path, line: low + 1, column: offset - starts[low] + 1 };
+      starts ??= lineStarts(text);
+      const index = preceding(starts, offset);
+      const bom = index === 0 && text.startsWith('\uFEFF') ? 1 : 0;
+      return { path, line: index + 1, column: offset - starts[index] + 1 - bom };
     });
   }
 
@@ -37,14 +58,19 @@ export class SourceTrace {
   edit(edits: Edit[]): void {
     if (!edits.length) return;
     const previous = this.locate;
-    const sorted = [...edits].sort((a, b) => a.start - b.start);
+    const starts: number[] = [];
+    let delta = 0;
+    const editsByOutput = edits.sort((a, b) => a.start - b.start).map(({ start, end, length, origin }) => {
+      starts.push(start + delta);
+      delta += length - (end - start);
+      return { length, origin, delta };
+    });
     this.locate = offset => {
-      for (const edit of sorted) {
-        if (offset < edit.start) break;
-        if (offset < edit.start + edit.length) return edit.origin?.(offset - edit.start);
-        offset += edit.end - edit.start - edit.length;
-      }
-      return previous(offset);
+      const index = preceding(starts, offset);
+      if (index < 0) return previous(offset);
+      const edit = editsByOutput[index];
+      const relative = offset - starts[index];
+      return relative < edit.length ? edit.origin?.(relative) : previous(offset - edit.delta);
     };
   }
 
@@ -67,10 +93,14 @@ export class SourceTrace {
 
   imported(child: SourceTrace, directive: number, prefix: number, payload: string, crlf: boolean): Locate {
     const caller = this.locate;
+    const length = payload.length;
+    const rendered = crlf ? payload : undefined;
+    let starts: number[] | undefined;
     return offset => {
-      if (offset < prefix || offset >= prefix + payload.length) return;
+      if (offset < prefix || offset >= prefix + length) return;
       const relative = offset - prefix;
-      const source = child.locate(crlf ? payload.slice(0, relative).replace(/\r\n/g, '\n').length : relative);
+      const extra = rendered ? preceding(starts ??= lineStarts(rendered), relative) : 0;
+      const source = child.locate(relative - extra);
       return source && include(caller(directive), source);
     };
   }

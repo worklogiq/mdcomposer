@@ -230,7 +230,8 @@ export const rebaseMarkdownReferences = (contents: string, sourceFile: string, d
     if (!directive?.standalone) return;
     const { target: destination, argumentStart: start } = directive;
     if (!destination || externalLink(destination)) return;
-    changes.push({ start, end: start + destination.length, value: rebaseDestination(destination, mapDirectiveTargets ? targets : undefined) });
+    const rebase = () => rebaseDestination(destination, mapDirectiveTargets ? targets : undefined);
+    changes.push({ start, end: start + destination.length, value: trace ? trace.at(directive.start, rebase) : rebase() });
   });
   let output = contents;
   trace?.edit(changes.map(({ start, end, value }) => ({ start, end, length: value.length })));

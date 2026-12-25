@@ -84,3 +84,37 @@ test('transform refusal coordinates reference the verified input Markdown in the
   assert.deepEqual(position(JSON.parse(result.stdout).diagnostics[0]), expected);
   assert.equal(fs.existsSync(path.join(root, 'web')), false);
 });
+
+test('bundle composition forwards structured errors with the original authored import site', t => {
+  const { root, write, run } = fixture(t);
+  write('docs/public/index.md', '---\naudience: public\n---\n# Page\n\n<!-- @include(sub.md) -->\n');
+  write('docs/public/sub.md', '---\naudience: public\n---\n# Sub\n\n<!-- @include(missing.md) -->\n');
+  const config = { product: 'Example', version: '1', revision: 'abc', documents: ['index.md'] };
+  write('bundle.json', JSON.stringify(config));
+  const human = run('bundle', '--config', 'bundle.json', '--out', 'portable');
+  assert.equal(human.status, 1);
+  assert.match(human.stderr, /sub\.md:6:1[\s\S]*included from index\.md:6:1/);
+  const result = run('bundle', '--config', 'bundle.json', '--out', 'portable', '--json');
+  assert.equal(result.status, 1);
+  const [diagnostic] = JSON.parse(result.stdout).diagnostics;
+  assert.deepEqual(position(diagnostic), at('sub.md', 6));
+  assert.deepEqual(diagnostic.inclusionChain, [at('index.md', 6)]);
+  assert.throws(() => api.bundleDocuments({ root, outputDir: 'portable', config }), error => {
+    assert.deepEqual(error.diagnostics[0], diagnostic);
+    return true;
+  });
+});
+
+test('reuse and refresh preserve separate source ranges and the current caller of each passage', t => {
+  const { root, write } = fixture(t);
+  write('host.md', '# Page\n\n<!-- @embed(sub.md#one) -->\n\n<!-- @embed(sub.md#two) -->\n');
+  const body = '# One\n\nBody\n\n# Two\n\nBody\n';
+  write('sub.md', body);
+  const options = { root, inputs: ['host.md'], operations: ['embed'] };
+  api.applyChanges(api.planCompose(options));
+  const caller = fs.readFileSync(path.join(root, 'host.md'), 'utf8').split('\n').findIndex(line => line.includes('#two')) + 1;
+  write('sub.md', body.replaceAll('Body', '\u{1F680} [bad](missing.md)'));
+  const { diagnostics } = api.planCompose(options);
+  assert.deepEqual(diagnostics.map(position), [at('sub.md', 3, 4), at('sub.md', 7, 4)]);
+  assert.deepEqual(diagnostics.map(d => d.inclusionChain), [[at('host.md', 3)], [at('host.md', caller)]]);
+});
