@@ -90,7 +90,7 @@ export const markdownFiles = (root: string, inputs?: string[], config: ComposerC
   return [...found].sort();
 };
 
-export const applyChanges = (plan: ComposePlan): { changed: string[] } => {
+export const preflightChanges = (plan: ComposePlan): string => {
   if (!plan || plan.format !== 1 || !Array.isArray(plan.changes) || !Array.isArray(plan.diagnostics) || typeof plan.sources !== 'object' || !plan.sources) {
     throw new Error('Invalid mdcomposer plan.');
   }
@@ -105,6 +105,10 @@ export const applyChanges = (plan: ComposePlan): { changed: string[] } => {
   }
   for (const change of plan.changes) {
     const target = safePath(root, change.path);
+    if (process.platform === 'win32' && path.relative(root, target).split(path.sep).some(segment =>
+      /[<>"|?*]|[. ]$/.test(segment) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) {
+      throw new Error(`Invalid Windows destination: ${change.path}`);
+    }
     const key = process.platform === 'win32' ? target.toLowerCase() : target;
     if (names.has(key) || typeof change.content !== 'string') throw new Error(`Invalid or duplicate planned change: ${change.path}`);
     names.add(key);
@@ -121,6 +125,11 @@ export const applyChanges = (plan: ComposePlan): { changed: string[] } => {
       if (other !== change && inside(target, safePath(root, other.path))) throw new Error(`Planned file/directory collision: ${change.path}`);
     }
   }
+  return root;
+};
+
+export const applyChanges = (plan: ComposePlan): { changed: string[] } => {
+  const root = preflightChanges(plan);
   const changed: string[] = [];
   for (const change of plan.changes) {
     const target = safePath(root, change.path);

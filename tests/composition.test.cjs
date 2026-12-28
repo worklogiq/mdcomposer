@@ -511,6 +511,114 @@ test('public index discovered outside explicit inputs cannot retain an orphaned 
   assert.deepEqual(plan.changes,[]);
 });
 
+const cliProject = t => {
+  const root = make({'page.md':'<!-- @embed(child.md) -->','child.md':'# Child','keep/bytes.bin':Buffer.from([0,255,128])});
+  clean(t, root);
+  const tree = () => Object.fromEntries(fs.readdirSync(root, {recursive:true}).sort().map(name => {
+    const file = path.join(root, name);
+    return [name, fs.statSync(file).isDirectory() ? null : fs.readFileSync(file)];
+  }));
+  const run = (...args) => cp.spawnSync(process.execPath, [cli,...args], {cwd:root,encoding:'utf8'});
+  const refuse = (status, args, json = true) => {
+    const before = tree();
+    const result = run(...args, ...(json ? ['--json'] : []));
+    assert.deepEqual(tree(), before, args.join(' '));
+    assert.equal(result.status, status, args.join(' ') + result.stdout + result.stderr);
+    if (json) {
+      assert.equal(result.stderr, '');
+      const diagnostic = JSON.parse(result.stdout).diagnostics[0];
+      assert.equal(diagnostic.severity, 'error');
+      assert.ok(diagnostic.message);
+      if (status === 2) assert.equal(diagnostic.ruleId, 'arguments');
+    } else {
+      assert.equal(result.stdout, '');
+      assert.ok(result.stderr.trim());
+    }
+  };
+  const ok = (...args) => {
+    const result = run(...args,'--json');
+    assert.equal(result.status,0,result.stdout + result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  return {root, tree, run, refuse, ok};
+};
+
+test('saved plans preflight the entire output tree before creating any directory', t => {
+  const {root,refuse} = cliProject(t);
+  const select = ['--root','.','--input','page.md'];
+  const targets = ['stage/page.md','stage','stage/./page.md','stage/page.md/p.json','page.md','child.md','keep','keep/bytes.bin/p.json'];
+  if (process.platform === 'win32') targets.push('stage/page.MD','invalid/?.json','stage./page.md');
+  for (const command of ['plan','embed']) {
+    for (const target of targets) refuse(1,[command,...select,'--out','stage','--output-plan',target]);
+  }
+  refuse(1,['embed',...select,'--out','stage','--output-plan','stage/page.md'],false);
+  refuse(1,['embed',...select,'--out','stage','--output-plan','stage/page.md','-n']);
+  for (const command of ['plan','compose','index']) refuse(1,[command,...select,'--output-plan','index.md']);
+  fs.mkdirSync(path.join(root,'stage','page.md'),{recursive:true});
+  for (const command of ['plan','embed']) refuse(1,[command,...select,'--out','stage','--output-plan','new/plan.json']);
+});
+
+test('distinct saved plans remain reusable and apply checks stale sources and destinations', t => {
+  const {root,tree,ok,refuse} = cliProject(t);
+  const args = ['--root=.','--input=page.md','--out=stage','--output-plan=stage/review.json'];
+  const before = tree();
+  const plan = ok('plan',...args,'-n');
+  assert.deepEqual(tree(),before);
+  assert.deepEqual(ok('plan',...args),plan);
+  const saved = tree();
+  assert.deepEqual(ok('plan',...args),plan);
+  assert.deepEqual(tree(),saved);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'stage/review.json'),'utf8')),plan);
+  const apply = ['apply','--plan','stage/review.json'];
+  const child = path.join(root,'child.md');
+  fs.writeFileSync(child,'# Changed');
+  refuse(1,apply);
+  fs.writeFileSync(child,'# Child');
+  ok(...apply);
+  assert.match(fs.readFileSync(path.join(root,'stage/page.md'),'utf8'),/# Child/);
+  refuse(1,apply);
+  refuse(1,['embed',...args]);
+  ok('embed','--root','.','--input','page.md','--output-plan','review/changes.json');
+  assert.match(fs.readFileSync(path.join(root,'page.md'),'utf8'),/# Child/);
+  assert.ok(fs.existsSync(path.join(root,'review/changes.json')));
+});
+
+test('only exact option spellings are accepted before writes', t => {
+  const {tree,run,refuse,ok} = cliProject(t);
+  const cmd = ['embed','--root','.'];
+  for (const bad of [['-ninput','page.md'],['-xinput=page.md'],['-nh'],['-n=1'],['--input'],['--out','-n'],['--out='],['--root=.'],['-n','--dry-run'],['--json']]) {
+    refuse(2,[...cmd,...bad]);
+  }
+  refuse(2,[...cmd,'-ninput','page.md'],false);
+  const before = tree();
+  assert.match(run('-h').stdout,/--output-plan/);
+  assert.ok(ok(...cmd,'--input=page.md','--input','child.md','-n').changes.length);
+  assert.deepEqual(tree(),before);
+});
+
+test('command options must affect the selected operation before configuration is read', t => {
+  const {refuse,ok,tree} = cliProject(t);
+  const select = ['--root','.','--input','page.md'];
+  for (const command of ['embed','include','lint']) refuse(2,[command,...select,'--format','frontmatter']);
+  for (const args of [
+    ['compose','--refresh'],['index','--private','owner/repo'],['plan','--plan','p'],
+    ['metadata','init','--format','unknown'],['lint','--audience','public'],['lint','-n'],
+    ['apply','--plan','p','--config','missing'],['acquire','--config','missing','--input','page.md'],
+    ['bundle','--config','missing','--out','b','--format','comment'],['verify-bundle','-n'],
+    ['transform','--config','missing','--out','b','--input','a','--input','c'],
+    ['export-skill','--output','skill']
+  ]) refuse(2,[...args,'--root','.']);
+  refuse(2,['export-skill','--output','skill','--format','comment']);
+  refuse(2,['embed',...select,'--format','frontmatter'],false);
+  const before = tree();
+  for (const args of [['compose'],['index'],['plan'],['metadata','init']]) {
+    const preview = ok(...args,...select,'--format=frontmatter','-n');
+    const name = args[0] === 'metadata' ? 'page.md' : 'index.md';
+    assert.match(preview.changes.find(change => change.path === name).content,/^---\r?\n/);
+    assert.deepEqual(tree(),before);
+  }
+});
+
 test('image-only headings fall back to the filename for inferred titles', t => {
   const root = make({'api-guide.md':'# ![API Guide](abc.png)\n','abc.png':'image'});
   clean(t,root);

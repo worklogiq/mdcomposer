@@ -20,7 +20,7 @@ updated: 2026-12-25
 3. Resolve nested imports at their producer path. A remote document remains within its declared source set or names another configured alias. A repeated file on the active stack is a cycle, including disjoint selections in that file. Sibling reuse is valid. Default import depth is 32. Each expansion checks a 10 MiB limit before later navigation, TOC and staging edits.
 4. Rebase parsed destinations during expansion. The library's local `targetMap` acts on imported references, independently of the selected import. An optional staging directory relocates selected Markdown. Assets can remain outside the stage.
 5. Compose destination regions, directory indexes, Home/Up navigation and enabled page TOCs. Validate the projected documents, links, reference definitions, headings and audience. Failed public projections clear changes. Other error plans can contain proposed text, but application refuses them.
-6. Apply only after checking the recorded root, all source hashes, destination identities, prior hashes and file/directory conflicts. A plan is trusted write input. Rebuild it if policy or configuration changes. A dry run of `apply` displays the saved plan without rechecking its freshness.
+6. Apply only after checking the recorded root, all source hashes, destination identities, prior hashes and file/directory conflicts. The CLI includes a new saved-plan file in this same preflight without serializing it into its own payload. The `plan` command then writes just the JSON. Other authoring commands apply the combined changes. A plan is trusted write input. Rebuild it if policy or configuration changes. A dry run of `apply` displays the saved plan without rechecking its freshness.
 
 ## Required mechanisms and alternatives
 

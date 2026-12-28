@@ -193,3 +193,24 @@ test('rebasing preserves filename delimiters, query text, headings and titles th
   const link = api.rebaseMarkdownLinks('[Go](asset%23A.txt)',path.join(root,'src/page.md'),path.join(root,'out.md'),root);
   assert.equal(link,'[Go](./src/asset%23A.txt)');
 });
+
+test('misplaced output options and missing values cannot cause writes', t => {
+  const {root,run,read} = fixture(t, {'page.md':'<!-- @embed(child.md) -->','child.md':'# Child'});
+  const before = read('page.md');
+  const plan=api.planCompose({root,inputs:['page.md'],operations:['embed']});
+  fs.writeFileSync(path.join(root,'plan.json'),JSON.stringify(plan));
+  for (const args of [
+    ['embed','--input','page.md','--output','staged'],
+    ['embed','--input','page.md','--out','-n'],
+    ['apply','--plan','plan.json','--out','review'],
+    ['apply','--plan','plan.json','--audience','internal'],
+    ['compose','--plan','plan.json'],
+    ['export-skill','--output','skill','--out','review']
+  ]) {
+    const result=run(...args);
+    assert.equal(result.status,2,result.stdout);
+    assert.equal(JSON.parse(result.stdout).diagnostics[0].ruleId,'arguments');
+    assert.equal(read('page.md'),before);
+    assert.deepEqual(fs.readdirSync(root).sort(),['child.md','page.md','plan.json']);
+  }
+});
