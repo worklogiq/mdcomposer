@@ -2,6 +2,11 @@
   "name": "@worklogiq/mdcomposer",
   "version": "0.2.0",
   "description": "Compose Markdown, validate references, pin shared passages and distribute portable public documentation.",
+  "homepage": "https://github.com/worklogiq/mdcomposer#readme",
+  "bugs": {
+    "url": "https://github.com/worklogiq/mdcomposer/issues"
+  },
+  "keywords": ["markdown", "documentation", "include", "transclusion", "table-of-contents", "link-checker", "cli", "typescript"],
   "type": "module",
   "license": "MIT",
   "author": "Steven Sheaves",

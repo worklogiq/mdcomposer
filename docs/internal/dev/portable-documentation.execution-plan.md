@@ -1,8 +1,16 @@
 # Portable documentation delivery
 
-The [architecture retrospective](portable-documentation-architecture.overview.md) records the integrated behavior, reader compatibility and proposed publication gates. The sequence below preserves the original delivery decisions.
+<!-- mdcomposer:meta
+title: Portable documentation delivery
+kind: execution-plan
+state: draft
+audience: internal
+owner: mdcomposer
+-->
 
-The GitHub stories supply acceptance criteria. This plan selects direct design to implementation with independent contract review, followed by review of the actual changes. Keep each PR usable on its own. Run the repository checks and maintained links, Stavel lint and targeted refusal tests at each step. Check automatic CI before merge. A failed slice leaves the previous version usable. Revert by PR if needed, preserving ancestry.
+The [current design](../product/mdcomposer.design.md) owns architecture. The [retrospective](portable-documentation-architecture.overview.md) preserves the baseline observations. Issues #7 through #11 and #13 were delivered. The sequence below records the original plan.
+
+The GitHub issues supply acceptance criteria. This plan selects direct design to implementation with independent contract review, followed by review of the actual changes. Keep each PR usable on its own. Run the repository checks and maintained links, Stavel lint and targeted refusal tests at each step. Check automatic CI before merge. A failed slice leaves the previous version usable. Revert by PR if needed, preserving ancestry.
 
 1. [Integration](https://github.com/worklogiq/mdcomposer/issues/13). The initial push already targeted develop. No separate main history or documented reason for that choice was found. Start main at the reconciliation merge, keep develop, check default checkout, PR targeting and CI. Preserve historical references.
 2. [Excerpts](https://github.com/worklogiq/mdcomposer/issues/10) and [page outlines](https://github.com/worklogiq/mdcomposer/issues/11). Retain whole imports, section slugs, directory indexes and managed region ownership. MenuLogiq's embed stub and directory navigation provide no competing named region syntax. Parse standalone comment pairs outside examples, reject ambiguous selection, and index final composed headings once. Test reference definitions, duplicates, manual prose, audience, cycles and repeat refresh.
@@ -13,7 +21,11 @@ The GitHub stories supply acceptance criteria. This plan selects direct design t
 
 ## Accepted hardening scope
 
-Retain the architecture reviewed at bb46e89. Integrate independently reviewed fixes for projected structure and authored controls, shared link roles, source locations and total expansion cost. Qualify source and reader heading identity, selected TOC spans and an immutable schema-1 fixture against that behavior. Keep presentation and authorization with the consumer. Prepare 0.2.0 only after reconciling these contracts. Use the [qualification story](mdcomposer-public-release-qualification.story.md) to test the exact archive at the integrated revision. Retain the earlier candidate separately.
+Retain the architecture reviewed at bb46e89. Integrate independently reviewed fixes for projected structure and authored controls, shared link roles, source locations and total expansion cost. Qualify source and reader heading identity, selected TOC spans and an immutable schema-1 fixture against that behavior. Keep presentation and authorization with the consumer. Prepare 0.2.0 only after reconciling these contracts. Use the [release guide](release.guide.md) to test the exact archive at the integrated revision. Retain the earlier candidate separately.
+
+### Integrated outcome
+
+PRs [23](https://github.com/worklogiq/mdcomposer/pull/23) through [30](https://github.com/worklogiq/mdcomposer/pull/30) integrated the design baseline, traversal limits, boundary protection, target roles, reader compatibility, diagnostic tracing, release preparation and dynamic import repair. The [release TASK](tasks/task-qualify-mdcomposer-for-a-public-npm-release-2096e9ac6bfa.recon.md) owns the remaining registry work.
 
 ### Expansion cost
 

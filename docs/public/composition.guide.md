@@ -22,6 +22,26 @@ The CLI requires an explicit `--root PATH` for document work. Select relative fi
 - `transform` creates [destination copies](destinations.guide.md) from verified input.
 - `export-skill --output DIR`: preflight and export a self-contained skill. Identical files are reused and differing files refuse before writes.
 
+Use `--key value` or `--key=value`. Only `-n` (preview) and `-h` (help) have short forms. Do not combine short flags. Help takes precedence and never opens the project. All commands accept `--json`. Use each option once except for repeated document inputs.
+
+| Command | Options in addition to `--root` and `--json` |
+| --- | --- |
+| `embed`, `include` | Optional `--input` (repeatable), `--config`, `--out`, `--audience all\|public\|internal`, `--output-plan` |
+| `compose`, `index`, `plan`, `metadata init` | Same options plus `--format comment\|frontmatter` for missing metadata, including generated indexes |
+| `lint` | Optional `--input` (repeatable) and `--config` |
+| `apply` | Required `--plan`. Root is optional |
+| `acquire` | Required `--config`. Optional `--refresh` and `--private OWNER/REPO` |
+| `bundle` | Required `--config` and `--out` |
+| `verify-bundle` | No additional options |
+| `transform` | Required `--config`, `--out` and exactly one `--input` |
+| `export-skill` | Required `--output`. Omit `--root` |
+
+Use `--dry-run --json` to preview writes. The read-only commands `lint` and `verify-bundle` reject `--dry-run`. With `apply`, preview displays the saved plan without checking freshness.
+
+`--out` stages Markdown. Keep `--output-plan` separate from authored files and planned destinations, including their parent paths. The CLI checks all destinations together before writing. It reuses an identical saved plan. With authoring commands other than `plan`, a newly written JSON file appears in `changed` alongside Markdown. The saved plan itself contains only the composition changes. Regenerate it to change inputs, audience or destinations. Use only trusted plans.
+
+Metadata initialization derives a title from the first authored top-level heading. If it has no usable text, as with an image-only heading, or no such heading exists, the filename supplies the title. Generated headings cannot own metadata. Supply audience as a single string. Correct conflicting or invalid metadata on referenced public dependencies before publishing.
+
 `lintDocuments({root,inputs?,config?})` returns `{ok,diagnostics}`. `planCompose({root,inputs?,config?,outputDir?,operations?,targetMap?})` returns a JSON-serializable format-1 plan with `root`, source hashes, planned changes, operations and diagnostics. Operations are `include`, `embed`, `index` and `metadata`; default composition runs the first three. A planned change contains a relative `path`, `beforeHash` or null for a new file, and UTF-8 `content`. `applyChanges(plan)` refuses any error diagnostic or stale source/destination before writing. These operations run offline and never execute repository code or Git. Only explicit source acquisition can use the network.
 
 Diagnostic fields are `ruleId`, `severity`, `message`, and optional `path`, `line`, `column` and [`inclusionChain`](#diagnose-composition-failures). Library calls do not print or terminate the process. CLI exits are 0 success, 1 validation/refusal, 2 argument errors.

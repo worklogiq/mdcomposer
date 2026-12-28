@@ -122,3 +122,95 @@ test('the complete projection checks ownership after relocating even without pre
   assert.throws(()=>api.applyChanges(plan),/errors/);
   assert.equal(fs.existsSync(path.join(root,'stage')),false);
 });
+
+test('metadata belongs to the author even when an import supplies the first heading', t => {
+  const {read,write,run} = fixture(t, {'host-page.md':'<!-- @include(child.md) -->\n\nTail.\n','child.md':'# Greetings\n\nHi.\n'});
+  const invoke = (...args) => {
+    const result = run(...args,'--input','host-page.md');
+    assert.equal(result.status,0,result.stdout);
+  };
+  invoke('include');
+  const before = read('host-page.md');
+  invoke('metadata','init','--dry-run');
+  assert.equal(read('host-page.md'),before);
+  invoke('metadata','init');
+  const first = read('host-page.md');
+  assert.equal(api.parseMetadata(first).data.title,'host page');
+  assert.ok(first.endsWith(before));
+  invoke('metadata','init');
+  assert.equal(read('host-page.md'),first);
+  write('host-page.md',first.replace('host page','My own title'));
+  write('child.md','# Updated\n');
+  invoke('include');
+  assert.equal(api.parseMetadata(read('host-page.md')).data.title,'My own title');
+  assert.match(read('host-page.md'),/# Updated/);
+});
+
+test('a heading containing a comment terminator cannot truncate initialized metadata', t => {
+  const {root,read} = fixture(t,{'a.md':'# Example --> Next\n\nBody.\n'});
+  const options = {root,inputs:['a.md'],operations:['metadata']};
+  api.applyChanges(api.planCompose(options));
+  const metadata = api.parseMetadata(read('a.md'));
+  assert.equal(metadata.data.title,'Example --> Next');
+  assert.equal(metadata.data.audience,'internal');
+  assert.deepEqual(api.planCompose(options).changes,[]);
+});
+
+test('public links and imports cannot trust conflicting metadata outside the selection', t => {
+  const {root,write,read} = fixture(t, {'other.md':'---\naudience: internal\n---\n<!-- mdcomposer:meta\naudience: public\n-->\nPrivate.\n'});
+  const opts = {root,inputs:['page.md'],config:{audience:'public'}};
+  write('page.md','---\naudience: [public]\n---\n# Topic\n');
+  const staged = api.planCompose({...opts,operations:['include'],outputDir:'stage'});
+  assert.match(JSON.stringify(staged.diagnostics),/audience string/);
+  assert.deepEqual(staged.changes,[]);
+  for (const body of ['[See](other.md)','<!-- @include(other.md) -->','<!-- @embed(other.md) -->']) {
+    write('page.md',header+body);
+    if (body.startsWith('[')) assert.equal(api.lintDocuments(opts).ok,false);
+    const plan = api.planCompose({...opts,operations:['include','embed']});
+    assert.match(JSON.stringify(plan.diagnostics),/metadata.*other.md/i);
+    assert.deepEqual(plan.changes,[]);
+    assert.throws(()=>api.applyChanges(plan));
+    assert.equal(read('page.md'),header+body);
+  }
+});
+
+test('rebasing preserves filename delimiters, query text, headings and titles through publication', t => {
+  const doc = body => header+body+'\n';
+  const {root,read} = fixture(t,{
+    'docs/public/index.md':doc('# Start\n\n<!-- @include(piece.md) -->'),
+    'docs/public/piece.md':doc('[Detail](topic.md?tag=a\\)b&amp;copy;#topic "title")\n\n[Ref][r]\n\n[r]: topic.md?tag=a\\)b#topic'),
+    'docs/public/topic.md':doc('# Topic')
+  });
+  const config={product:'Example',version:'1',revision:'abc',documents:['index.md','piece.md','topic.md']};
+  api.bundleDocuments({root,config,outputDir:'out'});
+  const text=read('out/index.md');
+  assert.match(text,/#topic "title"/);
+  const urls=api.extractMarkdownLinks(text).map(link=>link.destination);
+  assert.ok(urls.includes('./topic.md?tag=a%29b&copy;#topic'),text);
+  assert.ok(urls.includes('./topic.md?tag=a%29b#topic'),text);
+  api.transformBundle({root,inputDir:'out',outputDir:'web',config:{kind:'static',base:'/docs/'}});
+  assert.match(read('web/index.md'),/\/docs\/topic\/\?tag=a%29b&amp;copy;#topic "title"/);
+  const link = api.rebaseMarkdownLinks('[Go](asset%23A.txt)',path.join(root,'src/page.md'),path.join(root,'out.md'),root);
+  assert.equal(link,'[Go](./src/asset%23A.txt)');
+});
+
+test('misplaced output options and missing values cannot cause writes', t => {
+  const {root,run,read} = fixture(t, {'page.md':'<!-- @embed(child.md) -->','child.md':'# Child'});
+  const before = read('page.md');
+  const plan=api.planCompose({root,inputs:['page.md'],operations:['embed']});
+  fs.writeFileSync(path.join(root,'plan.json'),JSON.stringify(plan));
+  for (const args of [
+    ['embed','--input','page.md','--output','staged'],
+    ['embed','--input','page.md','--out','-n'],
+    ['apply','--plan','plan.json','--out','review'],
+    ['apply','--plan','plan.json','--audience','internal'],
+    ['compose','--plan','plan.json'],
+    ['export-skill','--output','skill','--out','review']
+  ]) {
+    const result=run(...args);
+    assert.equal(result.status,2,result.stdout);
+    assert.equal(JSON.parse(result.stdout).diagnostics[0].ruleId,'arguments');
+    assert.equal(read('page.md'),before);
+    assert.deepEqual(fs.readdirSync(root).sort(),['child.md','page.md','plan.json']);
+  }
+});

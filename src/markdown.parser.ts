@@ -144,6 +144,7 @@ export const parseMetadata = (contents: string, tree?: AstNode): MetadataResult 
       }
     } catch (error) { issues.push((error as Error).message); }
   }
+  if (data.audience !== undefined && typeof data.audience !== 'string') issues.push('Expected an audience string.');
   return { data, hasMetadata: blocks.length > 0, issues };
 };
 
@@ -201,6 +202,13 @@ export const splitLink = (url: string): { pathname: string; fragment: string; qu
 };
 export const decodePath = (value: string): string => { try { return decodeURIComponent(value); } catch { return value; } };
 
+// Paths are filesystem names. Query and fragment text already came through
+// Markdown decoding and must survive a second parse without entity expansion.
+const escapeByte = (char: string) => '%' + char.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase();
+export const encodeRelativePath = (relative: string) => encodeURI(relative).replace(/[()?#&]/g, escapeByte);
+export const markdownSuffix = (suffix: string) =>
+  suffix.replace(/[()<>\\]/g, escapeByte).replace(/\s/g, encodeURIComponent).replace(/&/g, '&amp;');
+
 export const destinationRanges = (contents: string): { start: number; end: number }[] => {
   const events = postprocess(parse().document().write(preprocess()(markdownBody(contents), undefined, true)));
   const offset = contents.startsWith('\uFEFF') ? 1 : 0;
@@ -211,7 +219,7 @@ export const rebaseMarkdownReferences = (contents: string, sourceFile: string, d
   const changes: { start: number; end: number; value: string }[] = [];
   const tree = parseMarkdown(contents);
   const ranges = destinationRanges(contents);
-  const rebaseDestination = (destination: string, mapping: Record<string, string> | undefined): string => {
+  const rebaseDestination = (destination: string, mapping: Record<string, string> | undefined, directive = false): string => {
     const parts = splitLink(destination);
     const pathname = decodePath(parts.pathname);
     const originalTarget = parts.pathname.startsWith('/') && root ? path.resolve(root, `.${pathname}`) : parts.pathname ? path.resolve(path.dirname(sourceFile), pathname) : sourceFile;
@@ -219,7 +227,8 @@ export const rebaseMarkdownReferences = (contents: string, sourceFile: string, d
     let relative = posix(path.relative(path.dirname(destinationFile), target));
     if (!relative.startsWith('.')) relative = `./${relative}`;
     if (pathname.endsWith('/') && !relative.endsWith('/')) relative += '/';
-    return encodeURI(relative).replace(/[()]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`) + parts.query + (parts.fragment ? `#${parts.fragment}` : '');
+    const suffix = destination.slice(parts.pathname.length);
+    return encodeRelativePath(relative) + (directive ? suffix : markdownSuffix(suffix));
   };
   for (const link of extractMarkdownLinks(contents, tree)) {
     if (!link.destination || link.kind === 'reference' || externalLink(link.destination)) continue;
@@ -232,7 +241,7 @@ export const rebaseMarkdownReferences = (contents: string, sourceFile: string, d
     if (!directive?.standalone) return;
     const { target: destination, argumentStart: start } = directive;
     if (!destination || externalLink(destination)) return;
-    const rebase = () => rebaseDestination(destination, mapDirectiveTargets ? targets : undefined);
+    const rebase = () => rebaseDestination(destination, mapDirectiveTargets ? targets : undefined, true);
     changes.push({ start, end: start + destination.length, value: trace ? trace.at(directive.start, rebase) : rebase() });
   });
   let output = contents;

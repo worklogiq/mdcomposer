@@ -3,8 +3,26 @@
   "documentation": {
     "roots": ["docs", "skills"],
     "naming": { "shape": "typed", "identifierCase": "kebab" },
-    "kinds": ["guide", "overview", "execution-plan", "recon", "story"],
-    "owners": [{ "id": "mdcomposer", "role": "product", "path": "docs/internal/dev" }],
+    "kinds": ["guide", "overview", "product", "design", "philosophy", "template", "execution-plan", "recon"],
+    "templateRoots": ["docs/internal/templates"],
+    "ownershipRoots": {
+      "product": "docs/internal/product",
+      "capabilities": "docs/internal/product/capabilities",
+      "features": "docs/internal/product/features",
+      "philosophies": "docs/internal/philosophies",
+      "developerGuides": "docs/internal/dev",
+      "ideas": "docs/internal/dev/ideas",
+      "tasks": "docs/internal/dev/tasks",
+      "defects": "docs/internal/dev/defects",
+      "public": "docs/public"
+    },
+    "owners": [
+      { "id": "mdcomposer", "role": "product", "path": "docs/internal/product" },
+      { "id": "composition", "role": "capability", "parent": "mdcomposer", "path": "docs/internal/product/capabilities/composition" },
+      { "id": "distribution", "role": "capability", "parent": "mdcomposer", "path": "docs/internal/product/capabilities/distribution" },
+      { "id": "acquisition", "role": "feature", "parent": "mdcomposer", "path": "docs/internal/product/features/acquisition" },
+      { "id": "destinations", "role": "feature", "parent": "mdcomposer", "path": "docs/internal/product/features/destinations" }
+    ],
     "exceptions": ["SKILL.md", "README.md", "AGENTS.md", "index.md"]
   }
 }

@@ -32,7 +32,7 @@ Save this as `quickstart.md` beside it.
 <!-- @embed(./install.md#requirements) -->
 ```
 
-With the CLI installed, run these commands in that directory.
+The guides use `mdcomposer` for an executable on your PATH. For a local npm installation replace `mdcomposer` with `npm exec --offline -- mdcomposer`. Run these commands in the directory containing both files.
 
 ```sh
 mdcomposer embed --root . --input quickstart.md --dry-run --json
