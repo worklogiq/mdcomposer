@@ -2,7 +2,7 @@ import { LocatedError } from './source-trace.util.js';
 import { bundleTarget } from './link-target.service.js';
 import { readBundle, writeDistribution } from './bundle.service.js';
 import { inside, safePath, safeRoot } from './filesystem.util.js';
-import { destinationRanges, extractMarkdownLinks, splitLink } from './markdown.parser.js';
+import { destinationRanges, extractMarkdownLinks, markdownSuffix, splitLink } from './markdown.parser.js';
 
 export type DestinationConfig =
   | { kind: 'static'; base: string }
@@ -99,7 +99,7 @@ export const transformBundle = ({ root, inputDir, outputDir, config, dryRun }: T
         const { file: target, fragment: slug } = resolved;
         const { query, fragment } = splitLink(link.destination);
         const hash = fragment ? '#' + encode(anchors.get(target + '#' + slug) ?? slug) : '';
-        const suffix = query.replace(/[()<>\s\\]/g, encode).replace(/&/g, '&amp;') + hash;
+        const suffix = markdownSuffix(query) + hash;
         const to = routeFor(target) + suffix;
         const range = ranges.filter(r => r.start >= link.start && r.end <= link.end).at(-1);
         if (!range) throw new Error('Expected a nonempty destination');

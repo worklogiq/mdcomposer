@@ -40,6 +40,12 @@ Resolve reference definitions with the link or image role of each use. Reject em
 
 Bound repeated work per plan by default to 4,096 import visits and 64 MiB cumulative input, including sibling repeats. Reuse cleaned text, provenance and audience within the plan. Caching expanded results by filename would lose selection, stack and relocation context. Depth and final byte limits alone miss exponential traversal of tiny leaves. Exceeding the budget returns no changes. See [measurements](../../../dev/portable-documentation.execution-plan.md#expansion-cost).
 
+## Release review corrections awaiting integration
+
+Metadata initialization must anchor to an authored heading or the file prefix. A heading inside a refreshed region could lose the metadata with its next replacement. Quote YAML and escape embedded HTML terminators when a title would close its own metadata comment. A target outside the input selection still needs valid metadata before a public page can reference or import it. A collection that stringifies to a public label is not a valid audience.
+
+Serialize decoded filenames separately from query and fragment text. The resulting Markdown must parse back to the intended link, including its title and any reference definition. Preserve directive syntax separately because HTML comments do not decode Markdown entities. Reject misplaced CLI options before writes, especially staging options passed to saved-plan application. These corrections preserve the existing ownership model and formats.
+
 ## Verification and slices
 
 Exercise [passages](../../../../../tests/passages.test.cjs), [outlines](../../../../../tests/outline.test.cjs), [boundary refusal and repeat refresh](../../../../../tests/boundaries.test.cjs), [trace locations](../../../../../tests/locations.test.cjs), [budgets](../../../../../tests/expansion-budget.test.cjs) and [preflight](../../../../../tests/composition.test.cjs). Compare authored bytes around generated spans, including BOM, mixed line endings and staged output. Check all destinations remain unchanged on preflight refusal.

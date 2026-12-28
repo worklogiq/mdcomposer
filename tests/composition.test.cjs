@@ -510,3 +510,11 @@ test('public index discovered outside explicit inputs cannot retain an orphaned 
   assert.ok(plan.diagnostics.some(item=>item.severity==='error'));
   assert.deepEqual(plan.changes,[]);
 });
+
+test('image-only headings fall back to the filename for inferred titles', t => {
+  const root = make({'api-guide.md':'# ![API Guide](abc.png)\n','abc.png':'image'});
+  clean(t,root);
+  const plan = api.planCompose({root,operations:['metadata']});
+  assertGood(plan);
+  assert.match(plan.changes[0].content,/title: api guide/);
+});

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { stringify } from 'yaml';
 import type { ComposeOptions, ComposePlan, ComposerConfig, ComposerOptions, Diagnostic, ImportRegionInspection, LintResult } from './composer.types.js';
 import { globMatch, inside, markdownFiles, posix, safePath, safeRoot, sha256 } from './filesystem.util.js';
-import { authoredBlocks, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseMarkdownReferences, splitLink, validateMetadata, visit } from './markdown.parser.js';
+import { authoredBlocks, encodeRelativePath, externalLink, extractMarkdownLinks, headingSlugs, nodeText, parseMarkdown, parseMetadata, rebaseMarkdownReferences, splitLink, validateMetadata, visit } from './markdown.parser.js';
 import type { AstNode } from './markdown.parser.js';
 import type { MetadataResult } from './composer.types.js';
 import { localTargets, relativeTarget, sourceCache } from './link-target.service.js';
@@ -18,10 +18,11 @@ const audienceOf = (contents: string, config: ComposerConfig): string => String(
 const hasPublicMarker = (contents: string): boolean => {
   return authoredBlocks(parseMarkdown(contents)).some(node => authorControl(node)?.kind === 'public');
 };
-const titleOf = (contents: string, filename: string): string => {
-  const node = parseMarkdown(contents).children?.find(child => child.type === 'heading');
-  return node ? nodeText(node) : path.basename(filename, '.md').replace(/[-_]/g, ' ');
+const requireValidAudience = (metadata: MetadataResult, destination: string): void => {
+  if (metadata.issues.length) throw new Error('Invalid metadata for ' + destination + ': ' + metadata.issues[0]);
 };
+const titleOf = (node: AstNode | undefined, filename: string): string =>
+  (node && nodeText(node).trim()) || path.basename(filename, '.md').replace(/[-_]/g, ' ');
 const normalize = (contents: string): string => contents.replace(/\r\n/g, '\n');
 const lineEnding = (contents: string, offset = 0): string => /\r\n|\n/.exec(contents.slice(offset))?.[0] ?? /\r\n|\n/.exec(contents)?.[0] ?? '\n';
 const generatedLines = (contents: string, ending: string): string => normalize(contents).replace(/\n/g, ending);
@@ -165,6 +166,9 @@ const lintVirtual = (root: string, documents: Map<string, string>, files: string
           const targetFile = target.file;
           const targetContents = readDocument(targetFile);
           const targetAnalysis = analyze(targetFile, targetContents);
+          if (documentAudience(sourceAnalysis) === (config.publicAudience ?? 'public')) {
+            requireValidAudience(targetAnalysis.metadata, link.destination);
+          }
           if (target.fragment) targetAnalysis.slugs ??= headingSlugs(targetContents, targetAnalysis.tree);
           if (target.fragment && !targetAnalysis.slugs!.has(target.fragment)) throw new Error(`Missing heading fragment: ${link.destination}`);
           if (documentAudience(sourceAnalysis) === (config.publicAudience ?? 'public') && documentAudience(targetAnalysis) !== (config.publicAudience ?? 'public')) {
@@ -186,16 +190,27 @@ export const lintDocuments = (options: ComposerOptions): LintResult => {
   } catch (error) { return { ok: false, diagnostics: [message('filesystem', '', error)] }; }
 };
 
-const metadataBlock = (data: Record<string, unknown>, format: 'comment' | 'frontmatter'): string => format === 'frontmatter' ? `---\n${stringify(data).trimEnd()}\n---` : `<!-- mdcomposer:meta\n${stringify(data).trimEnd()}\n-->`;
+const metadataBlock = (data: Record<string, unknown>, format: 'comment' | 'frontmatter'): string => {
+  let yaml = stringify(data).trimEnd();
+  if (format === 'frontmatter') return `---\n${yaml}\n---`;
+  // Escape the HTML terminator inside quoted YAML scalars without changing their parsed value.
+  if (yaml.includes('-->')) {
+    yaml = stringify(data, { defaultStringType: 'QUOTE_DOUBLE', defaultKeyType: 'PLAIN', lineWidth: 0 })
+      .trimEnd().replaceAll('-->', '--\\u003E');
+  }
+  return `<!-- mdcomposer:meta\n${yaml}\n-->`;
+};
 const addMetadata = (contents: string, file: string, config: ComposerConfig): string => {
-  if (parseMetadata(contents).hasMetadata) return contents;
-  const data: Record<string, unknown> = { title: titleOf(contents, file), audience: config.defaultAudience ?? 'internal', index: { include: path.basename(file) !== 'index.md' } };
+  const tree = parseMarkdown(contents);
+  if (parseMetadata(contents, tree).hasMetadata) return contents;
+  // A generated heading and everything following it inside its region can disappear on refresh.
+  const heading = authoredBlocks(tree).find(node => node.type === 'heading');
+  const data: Record<string, unknown> = { title: titleOf(heading, file), audience: config.defaultAudience ?? 'internal', index: { include: path.basename(file) !== 'index.md' } };
   if (config.requiredMetadata?.includes('state')) data.state = 'draft';
   const ending = lineEnding(contents);
   const block = generatedLines(metadataBlock(data, config.metadataFormat ?? 'comment'), ending);
   const prefixOffset = contents.startsWith('\uFEFF') ? 1 : 0;
   if (config.metadataFormat === 'frontmatter') return `${contents.slice(0, prefixOffset)}${block}${ending}${ending}${contents.slice(prefixOffset)}`;
-  const heading = parseMarkdown(contents).children?.find(node => node.type === 'heading');
   if (!heading?.position) return `${contents.slice(0, prefixOffset)}${block}${ending}${ending}${contents.slice(prefixOffset)}`;
   const offset = heading.position.end.offset!;
   return `${contents.slice(0, offset)}${ending}${ending}${block}${contents.slice(offset)}`;
@@ -288,10 +303,13 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
       }
       return cleanSources.get(file)!;
     };
-    const audiences = new Map<string, string>();
+    const importMetadata = new Map<string, MetadataResult>();
+    const metadataOf = (file: string) => {
+      if (!importMetadata.has(file)) importMetadata.set(file, parseMetadata(load(file)));
+      return importMetadata.get(file)!;
+    };
     const sourceAudience = (file: string) => {
-      if (!audiences.has(file)) audiences.set(file, audienceOf(load(file), config));
-      return audiences.get(file)!;
+      return String(metadataOf(file).data.audience ?? config.defaultAudience ?? 'internal');
     };
     const configuredRoots = config.roots?.length ? config.roots : ['.'];
     const ownerRoot = (file: string): string => configuredRoots.filter(candidate => inside(safePath(root, candidate), safePath(root, file))).sort((a, b) => b.length - a.length)[0] ?? '.';
@@ -356,7 +374,7 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
           }
           const alias = remote.owner(target.file);
           if (alias) {
-            const metadata = parseMetadata(source);
+            const metadata = metadataOf(target.file);
             if (metadata.issues.length) throw new Error('Invalid remote metadata: ' + destination);
             if (sourceAudience(file) === (config.publicAudience ?? 'public')) {
               if (metadata.data.audience !== (config.publicAudience ?? 'public')) throw new Error('Public composition requires explicit public remote metadata: ' + destination);
@@ -364,9 +382,10 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
             }
           }
           if (sourceAudience(file) === (config.publicAudience ?? 'public')) {
+            requireValidAudience(metadataOf(target.file), destination);
             if (sourceAudience(target.file) !== (config.publicAudience ?? 'public')) throw new Error(`Public composition imports internal content: ${destination}`);
             if (config.publication?.requirePublicMarkerForCrossRoot && (remote.owner(file) !== remote.owner(target.file) || ownerRoot(file) !== ownerRoot(target.file))) {
-              if (parseMetadata(source).data.audience !== (config.publicAudience ?? 'public')) throw new Error(`Public cross-root import requires explicit public audience metadata: ${destination}`);
+              if (metadataOf(target.file).data.audience !== (config.publicAudience ?? 'public')) throw new Error(`Public cross-root import requires explicit public audience metadata: ${destination}`);
               if (!hasPublicMarker(source)) throw new Error(`Public cross-root import requires <!-- @public -->: ${destination}`);
             }
           }
@@ -478,8 +497,15 @@ export const planWithinRoot = (options: ComposeOptions, publicationPrefix?: stri
         const allowedChildren = children.filter(file => selected(documents.get(file)!)).filter(file => (parseMetadata(documents.get(file)!).data.index as Record<string, unknown> | undefined)?.include !== false);
         const descendantAudiences = [...documents].filter(([file]) => file !== index && inside(path.resolve(root, directory), path.resolve(root, file))).map(([, content]) => audienceOf(content, config));
         const indexAudience = config.audience && config.audience !== 'all' ? config.audience : descendantAudiences.length > 0 && descendantAudiences.every(audience => audience === (config.publicAudience ?? 'public')) ? (config.publicAudience ?? 'public') : (config.defaultAudience ?? 'internal');
-        if (subdirectories.length) lines.push('## Subdirectories', '', ...subdirectories.sort().map(child => `- [${path.basename(child).replace(/[-_]/g, ' ')}](./${encodeURI(path.basename(child))}/index.md)`), '');
-        if (allowedChildren.length) lines.push('## Pages', '', ...allowedChildren.sort().map(file => `- [${titleOf(documents.get(file)!, file).replace(/\[/g, '\\[').replace(/\]/g, '\\]')}](./${encodeURI(path.basename(file)).replace(/[()]/g, value => `%${value.charCodeAt(0).toString(16)}`)})`), '');
+        if (subdirectories.length) lines.push('## Subdirectories', '', ...subdirectories.sort().map(child => `- [${path.basename(child).replace(/[-_]/g, ' ')}](./${encodeRelativePath(path.basename(child))}/index.md)`), '');
+        if (allowedChildren.length) {
+          const pages = allowedChildren.sort().map(file => {
+            const heading = parseMarkdown(documents.get(file)!).children?.find(node => node.type === 'heading');
+            const label = titleOf(heading, file).replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+            return `- [${label}](./${encodeRelativePath(path.basename(file))})`;
+          });
+          lines.push('## Pages', '', ...pages, '');
+        }
         const block = `<!-- mdcomposer:index:start -->\n\n${lines.length ? lines.join('\n').trimEnd() : '_No Markdown pages._'}\n\n<!-- mdcomposer:index:end -->`;
         try {
           if (existing !== undefined) {
